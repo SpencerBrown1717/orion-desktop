@@ -5,7 +5,7 @@
 const entries = [
   { id: 'seal', title: 'Seal · Document sharing', keywords: 'DocSend document sending signatures', category: 'Legal', description: 'Prepare private signing links, manage templates, and track signed copies.', path: '/app/legal' },
   { id: 'seal-send', title: 'Prepare a document', category: 'Legal', description: 'Upload a document and prepare a signature request for review.', path: '/app/legal/send' },
-  { id: 'interns', title: 'MIT I-Corps internship', category: 'People', description: 'Run local discovery, GitHub checks and reminders for each firm.', view: 'interns' },
+  { id: 'interns', title: 'MIT I-Corps internship', keywords: 'intern program interns manage nudge readout', category: 'People', description: 'Orion runs each firm’s program: GitHub checks, team chat nudges, Friday wraps, readouts and recaps.', view: 'interns' },
   { id: 'interns-web', title: 'Hosted intern program', category: 'People', description: 'Track discovery interviews, assigned GitHub repositories, recap sheets, and final readouts.', path: '/app/hats/people/interns' },
   { id: 'onboarding', title: 'Team onboarding', category: 'People', description: 'Use the welcome guide, share setup links, and follow the first-month plan.', path: '/app/hats/people/onboarding' },
   { id: 'hiring', title: 'Hiring', category: 'People', description: 'Manage applicants and start an onboarding track when a hire is confirmed.', path: '/app/hats/people/hiring' },

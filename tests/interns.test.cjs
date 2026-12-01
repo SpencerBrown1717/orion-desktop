@@ -112,7 +112,7 @@ test('counts four-per-week interview pace independently for every intern and fir
   assert.deepEqual(view.audit.filter(({ kind }) => kind === 'interview_logged').length, 5);
 });
 
-test('requires a verified assigned actor and repo before starting a quiet spell', async (t) => {
+test('requires a verified assigned actor and repo to confirm identity, and nudges a missing first push', async (t) => {
   const f = fixture(t);
   const engine = f.open();
   const service = engine.handlers;
@@ -137,11 +137,14 @@ test('requires a verified assigned actor and repo before starting a quiet spell'
   f.at(4 * 24);
   f.respond(() => NO_MATCH);
   const empty = await service.internsCheck(input);
-  assert.equal(empty.snapshot.interns[0].pushStatus, 'awaiting_evidence');
-  assert.deepEqual(empty.created, []);
-  assert.deepEqual(engine.tick(), { created: [] });
+  // The clock starts with the assignment, so a missing first push earns a gentle nudge.
+  assert.equal(empty.snapshot.interns[0].pushStatus, 'reminder_due');
+  assert.equal(empty.snapshot.interns[0].identity, 'awaiting_evidence');
+  assert.deepEqual(empty.created.map(({ kind, firstPush }) => [kind, firstPush]), [['reminder', true]]);
+  assert.deepEqual(engine.tick().created, []);
   f.respond(() => push(4 * 24));
   const confirmed = await service.internsCheck(input);
+  assert.ok(confirmed.snapshot.reminders[0].supersededAt);
   assert.equal(confirmed.snapshot.interns[0].identity, 'confirmed');
   assert.equal(confirmed.snapshot.interns[0].pushStatus, 'on_track');
   assert.deepEqual(f.probes[0], {
@@ -166,7 +169,7 @@ test('creates one 72-hour reminder and one 7-day escalation per verified quiet s
   f.respond(() => NO_MATCH);
   assert.equal((await service.internsCheck(input)).snapshot.interns[0].pushStatus, 'due');
   f.at(73);
-  assert.deepEqual(engine.tick(), { created: [] });
+  assert.deepEqual(engine.tick().created, []);
   f.respond(() => ({ status: 'unreadable', reason: 'incomplete_coverage', oldestObservedAt: push(2).observedAt }));
   const unreadable = await service.internsCheck(input);
   assert.equal(unreadable.snapshot.interns[0].pushStatus, 'unavailable');
@@ -247,7 +250,7 @@ test('runs only the active company assignments and skips the gentle reminder whe
   const summary = await engine.internsCheckAll();
   assert.equal(summary.outcomes.length, 1);
   assert.deepEqual(summary.created.map(({ kind }) => kind), ['escalation']);
-  assert.deepEqual(engine.tick(), { created: [] });
+  assert.deepEqual(engine.tick().created, []);
   assert.equal(service.internsState('Katmai').reminders[0].internId, intern.id);
   assert.equal(service.internsState('BoxBox').interns[0].pushStatus, 'not_started');
   assert.equal(service.internsState('Incurable').interns[0].pushStatus, 'program_over');

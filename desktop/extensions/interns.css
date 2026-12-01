@@ -1,15 +1,8 @@
-#view-interns .interns-layout {
-  display: grid;
-  grid-template-columns: minmax(220px, .72fr) minmax(0, 1.28fr);
-  gap: 12px;
-  align-items: start;
-}
+.icon-interns::before { width: 6px; height: 6px; top: 1px; left: 5px; border: 1.5px solid currentColor; border-radius: 50%; }
+.icon-interns::after { width: 12px; height: 6px; bottom: 1px; left: 2px; border: 1.5px solid currentColor; border-bottom: 0; border-radius: 7px 7px 0 0; }
+.interns-icon { color: var(--rose); background: var(--rose-soft); }
 
-#view-interns .interns-program, #view-interns .interns-form {
-  display: grid;
-  gap: 10px;
-}
-
+#view-interns h3 { font-size: 15px; }
 #view-interns .interns-field {
   display: grid;
   min-width: 0;
@@ -18,12 +11,8 @@
   font-size: 13px;
   font-weight: 640;
 }
-
-#view-interns .interns-roster .interns-field + .interns-field {
-  margin-top: 9px;
-}
-
-#view-interns input, #view-interns select, #view-interns textarea {
+#view-interns .interns-optional { color: var(--muted); font-weight: 450; font-size: 12px; }
+#view-interns input:not([type="checkbox"]), #view-interns select, #view-interns textarea {
   width: 100%;
   min-width: 0;
   min-height: 39px;
@@ -33,35 +22,176 @@
   color: var(--ink);
   background: var(--raised);
 }
-
+#view-interns input:focus, #view-interns select:focus, #view-interns textarea:focus { border-color: var(--ice); }
 #view-interns textarea { resize: vertical; font: inherit; }
-#view-interns h3 { font-size: 15px; }
+#view-interns .interns-form { display: grid; gap: 10px; }
 #view-interns .interns-form .button { justify-self: start; }
+#view-interns .interns-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 12px; }
+#view-interns .interns-inline-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; min-width: 0; }
+#view-interns .interns-inline-form input { flex: 1 1 220px; }
 
-#view-interns #interns-add, #view-interns #interns-interviews, #view-interns #interns-interviews-empty {
-  margin-top: 12px;
-}
+/* Program status: is Orion running the program, and can it see GitHub? */
+.interns-status { display: grid; gap: 8px; margin-bottom: 12px; }
+.interns-status-line { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.interns-status-line > .dot { width: 10px; height: 10px; margin-top: 2px; }
+.interns-status[data-tone="live"] > .interns-status-line > .dot { background: var(--ice); box-shadow: 0 0 0 4px var(--ice-soft); }
+.interns-status[data-tone="paused"] > .interns-status-line > .dot { background: var(--lilac); }
+.interns-status-copy { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.interns-status h2 { font-size: 17px; margin-bottom: 2px; }
+.interns-status-setup { flex-wrap: wrap; gap: 4px 12px; padding-left: 22px; }
+.interns-status-setup .hint { overflow-wrap: anywhere; }
+#interns-login-field { padding-left: 22px; margin: 0; }
 
-#view-interns #interns-add {
-  border-top: 1px solid var(--line);
-  padding-top: 12px;
+.interns-needs { margin-bottom: 14px; }
+.interns-needs .record-title::before {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 8px;
+  border-radius: 50%;
+  vertical-align: 1px;
+  background: var(--silver);
 }
+.interns-needs [data-tone="urgent"] .record-title::before { background: var(--rose); }
+.interns-needs [data-tone="attention"] .record-title::before { background: var(--lilac); }
+.interns-needs [data-tone="info"] .record-title::before { background: var(--ice); }
+#interns-needs-count[data-tone="urgent"] { color: var(--rose); background: var(--rose-soft); }
+#interns-needs-count[data-tone="calm"] { color: var(--ice); background: var(--ice-soft); }
+
+.interns-firm-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 4px 0 12px; }
+#view-interns .interns-firm-bar select { width: auto; min-width: 240px; max-width: 100%; }
+.interns-new-firm summary, .interns-add-details summary, .interns-howto summary {
+  color: var(--ice);
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 650;
+}
+.interns-new-firm[open] { flex-basis: 100%; }
+.interns-new-firm form { margin-top: 8px; max-width: 520px; }
+
+#view-interns .interns-layout {
+  display: grid;
+  grid-template-columns: minmax(230px, .72fr) minmax(0, 1.28fr);
+  gap: 12px;
+  align-items: start;
+}
+#view-interns .interns-program { display: grid; gap: 12px; min-width: 0; }
+
+.interns-people { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.intern-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px 8px;
+  align-items: center;
+  width: 100%;
+  padding: 9px 10px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  text-align: left;
+  color: var(--ink);
+  background: transparent;
+}
+.intern-row:hover { background: var(--raised); }
+.intern-row[aria-current="true"] { background: var(--ice-soft); border-color: #3a5274; }
+.intern-row strong { font-weight: 650; overflow-wrap: anywhere; }
+.intern-row .record-status { grid-row: 1 / 3; grid-column: 2; }
+.intern-row .record-detail { font-size: 12px; overflow-wrap: anywhere; }
+.interns-add-details { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 12px; }
+.interns-add-details form { margin-top: 10px; }
+
+[data-status="waiting"] { color: var(--silver); background: var(--silver-soft); }
+
+.interns-profile-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 12px; align-items: start; }
+.interns-profile-head h2 { font-size: 21px; overflow-wrap: anywhere; }
+.interns-profile-head .record-detail { margin-top: 3px; }
+.interns-profile-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.interns-profile-actions .button { min-height: 34px; padding: 6px 11px; }
+.interns-danger { color: var(--rose); }
+.interns-danger[data-confirm="true"] { background: var(--rose-soft); border-color: #604059; }
+.interns-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 2px; }
 
 #view-interns .interns-progress {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 7px;
   margin: 10px 0 13px;
 }
-
-#view-interns .interns-progress div { border-radius: 7px; padding: 6px 8px; background: var(--raised); }
+#view-interns .interns-progress div { border-radius: 7px; padding: 6px 8px; background: var(--raised); min-width: 0; }
 #view-interns .interns-progress dt { font-size: 11px; color: var(--muted); }
 #view-interns .interns-progress dd { font-size: 17px; font-weight: 650; font-variant-numeric: tabular-nums; }
 #view-interns .interns-github { display: flex; flex-wrap: wrap; gap: 8px 15px; align-items: start; justify-content: space-between; }
-#view-interns .interns-github > div, #view-interns .panel-heading { min-width: 0; overflow-wrap: anywhere; }
+#view-interns .interns-github > div { min-width: 0; overflow-wrap: anywhere; flex: 1 1 260px; }
 #view-interns .interns-github h3 { margin-bottom: 4px; }
+.interns-edit { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
+
+.interns-checklist { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 14px; }
+.interns-checklist li { display: flex; gap: 8px; align-items: center; min-height: 30px; color: var(--ink); font-size: 13px; }
+.interns-checklist .check { position: relative; flex: 0 0 auto; width: 16px; height: 16px; border-radius: 4px; border: 1.5px dashed var(--line-strong); }
+.interns-checklist [data-done="true"] .check { border: 0; background: var(--ice); }
+.interns-checklist [data-done="true"] .check::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 5px;
+  width: 4px;
+  height: 7px;
+  border-right: 2px solid var(--ice-ink);
+  border-bottom: 2px solid var(--ice-ink);
+  transform: rotate(40deg);
+}
+.interns-checklist .step-when { color: var(--muted); font-size: 12px; }
+.interns-checklist label { display: flex; gap: 8px; align-items: center; cursor: pointer; }
+
 #view-interns .interns-entry-notes { white-space: pre-wrap; }
+#view-interns .record-actions select { width: auto; min-height: 32px; padding: 3px 7px; font-size: 12px; }
+#view-interns .record-actions .button { min-height: 32px; padding: 5px 10px; font-size: 12px; }
+
+.interns-settings { max-width: none; margin-top: 12px; }
+.interns-channel {
+  display: grid;
+  grid-template-columns: minmax(140px, .5fr) minmax(0, 1.5fr);
+  gap: 8px 14px;
+  align-items: center;
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+}
+.interns-channel[data-connected="true"] h3::after {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-left: 8px;
+  border-radius: 50%;
+  vertical-align: 2px;
+  background: var(--ice);
+}
+.interns-howto { margin: 4px 0 12px; display: grid; gap: 6px; }
+.interns-howto p { margin-top: 6px; max-width: 70ch; }
+.interns-settings-form { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); }
+
+.summary-grid-four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+
+@media (max-width: 1000px) {
+  .summary-grid-four { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 
 @media (max-width: 850px) {
   #view-interns .interns-layout { grid-template-columns: minmax(0, 1fr); }
+  .interns-channel { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (max-width: 630px) {
+  #view-interns .interns-form-grid, .interns-checklist { grid-template-columns: minmax(0, 1fr); }
+  #view-interns .interns-progress { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .interns-status-setup, #interns-login-field { padding-left: 0; }
+  .interns-status-line { flex-wrap: wrap; }
+  #view-interns .interns-firm-bar select { min-width: 0; flex: 1 1 auto; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .interns-status[data-tone="live"] > .interns-status-line > .dot { animation: interns-pulse 2.4s ease-in-out infinite; }
+}
+@keyframes interns-pulse {
+  50% { box-shadow: 0 0 0 7px transparent; }
 }
