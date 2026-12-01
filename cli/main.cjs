@@ -2,15 +2,19 @@
 
 const { spawn, spawnSync } = require('node:child_process');
 const fs = require('node:fs');
+const net = require('node:net');
 const os = require('node:os');
 const path = require('node:path');
 const { createOrionClient } = require('../desktop/orion.cjs');
+const { internCommand } = require('./interns.cjs');
 const { createWorkflow } = require('../desktop/workflow.cjs');
 
 const ORIGIN = 'https://orionaiapp.com';
 const DOWNLOAD = 'https://orionai.co/download/';
 const RELEASE = 'https://github.com/SpencerBrown1717/orion-desktop/releases/latest';
 const LABEL = 'com.orionaiapp.desktop.review';
+const DESKTOP_MAX_ARGS = 4_100_000;
+const DESKTOP_MAX_REPLY = 4_200_000;
 const PAGES = {
   today: '/app',
   sales: '/app/outbound',
@@ -120,8 +124,10 @@ function printReview(state, argv) {
     print({ ...state, automation: held, download: DOWNLOAD }, argv);
     return;
   }
-  console.log(receipt?.message || 'Review finished.');
-  console.log(`Mode: ${state.mode}. Open items: ${held.held}.`);
+  if (!state.connection?.connected) console.log('Connect your Orion workspace with orion connect.');
+  if (receipt) console.log(receipt.message);
+  else if (state.connection?.connected) console.log('No workspace review has run yet.');
+  console.log(`Open items: ${held.held}.`);
   for (const item of state.items || []) {
     if (item.status === 'resolved') continue;
     const page = PAGES[item.target] || '/app';
@@ -148,6 +154,152 @@ function parseClock(value) {
   const match = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(value || '');
   if (!match) return null;
   return { hour: Number(match[1]), minute: Number(match[2]) };
+}
+
+const desktopUsage = `  orion desktop status          Read the running app’s status
+  orion desktop review          Run a review in the app
+  orion desktop queue           Read the app’s review queue
+  orion desktop history         Read the app’s run receipts
+  orion desktop schedule --at HH:MM|--off
+  orion desktop resolve <id>    Mark an app review item reviewed
+  orion desktop tools           List tools in the connected workspace
+  orion desktop call <tool> [--args <JSON>|--args-file <path>|--stdin]
+
+Desktop commands return JSON. The running app handles sign-in, tool policy and confirmations.`;
+
+async function readDesktopInput(stream) {
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of stream) {
+    size += chunk.length;
+    if (size > DESKTOP_MAX_ARGS) throw new Error('Tool arguments must be at most 4.1 MB.');
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks).toString('utf8');
+}
+
+async function desktopParameters(command, options) {
+  if (['status', 'review', 'queue', 'history', 'tools'].includes(command) && !options.length) return {};
+  const [first, second, third, ...extra] = options;
+  if (command === 'schedule') {
+    if (first === '--off' && options.length === 1) return { enabled: false };
+    const clock = first === '--at' && options.length === 2 ? parseClock(second) : null;
+    if (clock) return { enabled: true, ...clock };
+  }
+  if (command === 'resolve' && options.length === 1 && first && !first.startsWith('-')) return { id: first };
+  if (command !== 'call' || !/^[A-Za-z0-9_.-]{1,128}$/.test(first || '') || first.startsWith('-')) {
+    throw new Error('Run orion desktop --help for the desktop commands.');
+  }
+  let input;
+  if (second === undefined) {
+    input = '{}';
+  } else if (second === '--args' && third !== undefined && !extra.length) {
+    input = third;
+  } else if (second === '--args-file' && third && !extra.length) {
+    try {
+      input = await readDesktopInput(fs.createReadStream(third));
+    } catch (error) {
+      if (error?.code) throw new Error('Could not read the tool arguments file.');
+      throw error;
+    }
+  } else if (second === '--stdin' && third === undefined) {
+    if (process.stdin.isTTY) throw new Error('Pipe a JSON object when using --stdin.');
+    input = await readDesktopInput(process.stdin);
+  } else {
+    throw new Error('Use one of --args <JSON>, --args-file <path>, or --stdin.');
+  }
+  if (Buffer.byteLength(input) > DESKTOP_MAX_ARGS) throw new Error('Tool arguments must be at most 4.1 MB.');
+  let args;
+  try { args = JSON.parse(input); }
+  catch { throw new Error('Tool arguments must be valid JSON.'); }
+  if (!args || typeof args !== 'object' || Array.isArray(args)) throw new Error('Tool arguments must be a JSON object.');
+  return { name: first, args };
+}
+
+function desktopSocket() {
+  const unavailable = 'Open Orion AI and try again.';
+  const directory = path.join(homeDir(), 'control');
+  const socketPath = path.join(directory, 'orion.sock');
+  if (typeof process.getuid !== 'function') throw new Error('The Orion AI local control socket requires macOS or Linux.');
+  let parent;
+  let socket;
+  try {
+    parent = fs.lstatSync(directory);
+    socket = fs.lstatSync(socketPath);
+  } catch (error) {
+    if (error?.code === 'ENOENT') throw new Error(unavailable);
+    throw new Error('Could not access the Orion AI local control socket.');
+  }
+  const owner = process.getuid();
+  if (!parent.isDirectory() || !socket.isSocket() || parent.uid !== owner || socket.uid !== owner
+    || (parent.mode & 0o077) !== 0 || (socket.mode & 0o077) !== 0) {
+    throw new Error('The Orion AI control socket is outside its private user directory.');
+  }
+  return socketPath;
+}
+
+function desktopRequest(method, params) {
+  const socketPath = desktopSocket();
+  const outbound = JSON.stringify({ method, params }) + '\n';
+  const uncertain = method === 'call' ? ' Check Orion activity before trying again.' : '';
+  return new Promise((resolve, reject) => {
+    const socket = net.createConnection({ path: socketPath });
+    const chunks = [];
+    let size = 0;
+    let finished = false;
+    function finish(error, reply) {
+      if (finished) return;
+      finished = true;
+      clearTimeout(timeout);
+      socket.destroy();
+      if (error) reject(error);
+      else resolve(reply);
+    }
+    const timeout = setTimeout(() => finish(new Error('Orion AI did not respond in time.' + uncertain)),
+      method === 'call' ? 305_000 : 45_000);
+    socket.once('connect', () => socket.write(outbound));
+    socket.once('error', (error) => {
+      const unavailable = error.code === 'ENOENT' || error.code === 'ECONNREFUSED';
+      finish(new Error(unavailable ? 'Open Orion AI and try again.' : 'The Orion AI desktop connection ended.' + uncertain));
+    });
+    socket.once('close', () => finish(new Error('Orion AI closed the connection without a response.' + uncertain)));
+    socket.on('data', (chunk) => {
+      const newline = chunk.indexOf(10);
+      const part = newline === -1 ? chunk : chunk.subarray(0, newline);
+      size += part.length;
+      if (size > DESKTOP_MAX_REPLY) {
+        finish(new Error('The Orion AI response was too large.' + uncertain));
+        return;
+      }
+      chunks.push(part);
+      if (newline === -1) return;
+      try {
+        const reply = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks, size)));
+        if (reply?.ok === true && Object.hasOwn(reply, 'value')) finish(null, { ok: true, value: reply.value });
+        else if (reply?.ok === false && typeof reply.message === 'string') finish(null, { ok: false, message: reply.message });
+        else throw new Error('invalid response');
+      } catch {
+        finish(new Error('Orion AI returned an unreadable response.' + uncertain));
+      }
+    });
+  });
+}
+
+async function desktopCommand(argv) {
+  const [method, ...options] = argv.filter((argument) => argument !== '--json');
+  if (!method || ['help', '--help', '-h'].includes(method)) {
+    console.log(desktopUsage);
+    return;
+  }
+  let reply;
+  try {
+    reply = await desktopRequest(method, await desktopParameters(method, options));
+  } catch (error) {
+    reply = { ok: false, message: error.message };
+  }
+  console.log(JSON.stringify(reply, null, 2));
+  if (!reply.ok || (method === 'call' && (reply.value?.isError || reply.value?.canceled))
+      || (method === 'review' && reply.value?.receipts?.[0]?.status === 'failed')) process.exitCode = 1;
 }
 
 function agentDir() {
@@ -210,21 +362,23 @@ function usage() {
   return `Orion AI desktop CLI
 
   orion status              Local review state and production health
-  orion review              Run the current review (sample book until you connect)
-  orion review --workspace  Run the signed-in Orion workspace
+  orion review              Review your connected Orion workspace
   orion queue               Show items still waiting for a person
   orion resolve <id>        Mark one desktop reminder reviewed
   orion connect             Sign in to Orion in your browser
   orion disconnect          Remove the saved workspace sign-in
   orion schedule --at HH:MM Turn on the daily review
   orion schedule --off      Turn the daily review off
-  orion automate            Daily unattended review. External actions stay held
+  orion automate            Run a review and install the daily schedule
   orion automate --remove   Remove the daily agent
   orion open                Open the installed desktop app, or Orion on the web
   orion download            Print the production download address
 
+  orion desktop --help      Drive the running Orion AI app
+  orion interns --help      Drive the local internship program
+
 Add --json for a machine-readable result.
-Full automation prepares the queue on a schedule. It does not send, charge, book, or record ARR.
+Daily reviews prepare an action queue for your workspace.
 Download: ${DOWNLOAD}`;
 }
 
@@ -235,6 +389,12 @@ async function main(argv) {
     console.log(usage());
     return;
   }
+  if (command === 'desktop') return desktopCommand(rest);
+  if (command === 'interns') return internCommand(rest, async (method, params) => {
+    const result = await desktopRequest(method, params);
+    if (!result.ok) throw new Error(result.message);
+    return result.value;
+  });
   if (command === 'download') {
     print({ download: DOWNLOAD, release: RELEASE, cli: `${RELEASE}/download/orion-cli.tar.gz` }, argv);
     if (!wantsJson(argv)) console.log(`${DOWNLOAD}\n${RELEASE}`);
@@ -247,7 +407,7 @@ async function main(argv) {
     const body = { ...state, production, automation: heldLine(state), download: DOWNLOAD };
     if (wantsJson(argv)) print(body, argv);
     else {
-      console.log(`Mode: ${state.mode}. Connected: ${state.connection?.connected === true}.`);
+      console.log(state.connection?.connected ? 'Workspace connected.' : 'Connect your Orion workspace with orion connect.');
       console.log(`Open items: ${body.automation.held}. Last run: ${state.lastRunAt || 'never'}.`);
       if (production.skipped) console.log('Production check skipped.');
       else if (production.reachable) console.log(`Production ${ORIGIN} is up at ${production.commit || 'unknown commit'}.`);
@@ -257,10 +417,10 @@ async function main(argv) {
     return;
   }
   if (command === 'review') {
-    const workflow = app();
-    if (rest.includes('--workspace')) await workflow.setMode('connected');
-    const state = await workflow.runNow();
+    if (rest.some((part) => !['--json', '--workspace'].includes(part))) throw new Error('Usage: orion review [--json]');
+    const state = await app().runNow();
     printReview(state, argv);
+    if (state.receipts?.[0]?.status === 'failed') process.exitCode = 1;
     return;
   }
   if (command === 'queue') {
@@ -276,7 +436,7 @@ async function main(argv) {
   }
   if (command === 'connect') {
     const state = await app().connect();
-    print(wantsJson(argv) ? state : `Connected. Mode: ${state.mode}.`, argv);
+    print(wantsJson(argv) ? state : 'Workspace connected.', argv);
     return;
   }
   if (command === 'disconnect') {
@@ -285,14 +445,17 @@ async function main(argv) {
     return;
   }
   if (command === 'schedule') {
+    const options = rest.filter((part) => part !== '--json');
+    const off = options.length === 1 && options[0] === '--off';
+    const at = options.length === 2 && options[0] === '--at' ? options[1] : null;
+    if (!off && options.length && !parseClock(at)) throw new Error('Usage: orion schedule --at HH:MM or orion schedule --off');
     const workflow = app();
     const current = await workflow.getState();
-    if (rest.includes('--off')) {
+    if (off) {
       const state = await workflow.setSchedule({ enabled: false, hour: current.schedule.hour, minute: current.schedule.minute });
       print(wantsJson(argv) ? state : 'Daily review is off.', argv);
       return;
     }
-    const at = rest.includes('--at') ? rest[rest.indexOf('--at') + 1] : null;
     const clock = parseClock(at || `${String(current.schedule.hour).padStart(2, '0')}:${String(current.schedule.minute).padStart(2, '0')}`);
     if (!clock) throw Object.assign(new Error('bad clock'), { publicMessage: 'Usage: orion schedule --at HH:MM' });
     const state = await workflow.setSchedule({ enabled: true, ...clock });
@@ -300,7 +463,8 @@ async function main(argv) {
     return;
   }
   if (command === 'automate') {
-    if (rest.includes('--remove')) {
+    const options = rest.filter((part) => !['--json', '--workspace', '--full'].includes(part));
+    if (options.length === 1 && options[0] === '--remove') {
       const workflow = app();
       const current = await workflow.getState();
       const state = await workflow.setSchedule({ enabled: false, hour: current.schedule.hour, minute: current.schedule.minute });
@@ -310,13 +474,17 @@ async function main(argv) {
       else console.log('Daily unattended review is removed. Queued items were kept.');
       return;
     }
-    const at = rest.includes('--at') ? rest[rest.indexOf('--at') + 1] : '09:00';
+    const at = !options.length ? '09:00' : options.length === 2 && options[0] === '--at' ? options[1] : null;
     const clock = parseClock(at);
     if (!clock) throw Object.assign(new Error('bad clock'), { publicMessage: 'Usage: orion automate --at HH:MM' });
     const workflow = app();
-    if (rest.includes('--workspace') || rest.includes('--full')) await workflow.setMode('connected');
-    await workflow.setSchedule({ enabled: true, ...clock });
-    const state = await workflow.runNow();
+    const reviewed = await workflow.runNow();
+    if (reviewed.receipts?.[0]?.status === 'failed') {
+      printReview(reviewed, argv);
+      process.exitCode = 1;
+      return;
+    }
+    const state = await workflow.setSchedule({ enabled: true, ...clock });
     const agent = installAgent(clock.hour, clock.minute);
     const body = { ...state, agent, automation: heldLine(state) };
     if (wantsJson(argv)) print(body, argv);
@@ -324,19 +492,18 @@ async function main(argv) {
       printReview(state, argv);
       if (agent.installed) console.log(`Daily run installed at ${at}. ${agent.loaded ? 'The Mac will run it while you are signed in.' : `Plist: ${agent.file}`}`);
       else console.log(`Add this cron line for the daily run:\n${agent.cron}`);
-      if (state.mode !== 'connected') console.log('This daily run uses the sample book until you run: orion connect');
     }
     return;
   }
   if (command === 'open') {
     if (process.platform === 'darwin') {
-      for (const root of [path.join(os.homedir(), 'Applications'), '/Applications']) {
-        const appPath = path.join(root, 'Orion AI Desktop.app');
-        if (fs.existsSync(path.join(appPath, 'Contents', 'Info.plist'))) {
-          spawn('open', ['-a', appPath], { stdio: 'ignore', detached: true }).unref();
-          console.log(appPath);
-          return;
-        }
+      const roots = [path.join(os.homedir(), 'Applications'), '/Applications'];
+      const candidates = ['Orion AI.app', 'Orion AI Desktop.app'].flatMap((name) => roots.map((root) => path.join(root, name)));
+      const appPath = candidates.find((candidate) => fs.existsSync(path.join(candidate, 'Contents', 'Info.plist')));
+      if (appPath) {
+        spawn('open', ['-a', appPath], { stdio: 'ignore', detached: true }).unref();
+        console.log(appPath);
+        return;
       }
     }
     openExternal(`${ORIGIN}/signin`);

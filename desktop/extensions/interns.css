@@ -1,0 +1,67 @@
+#view-interns .interns-layout {
+  display: grid;
+  grid-template-columns: minmax(220px, .72fr) minmax(0, 1.28fr);
+  gap: 12px;
+  align-items: start;
+}
+
+#view-interns .interns-program, #view-interns .interns-form {
+  display: grid;
+  gap: 10px;
+}
+
+#view-interns .interns-field {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 640;
+}
+
+#view-interns .interns-roster .interns-field + .interns-field {
+  margin-top: 9px;
+}
+
+#view-interns input, #view-interns select, #view-interns textarea {
+  width: 100%;
+  min-width: 0;
+  min-height: 39px;
+  padding: 6px 9px;
+  border: 1px solid var(--line-strong);
+  border-radius: 7px;
+  color: var(--ink);
+  background: var(--raised);
+}
+
+#view-interns textarea { resize: vertical; font: inherit; }
+#view-interns h3 { font-size: 15px; }
+#view-interns .interns-form .button { justify-self: start; }
+
+#view-interns #interns-add, #view-interns #interns-interviews, #view-interns #interns-interviews-empty {
+  margin-top: 12px;
+}
+
+#view-interns #interns-add {
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+
+#view-interns .interns-progress {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 7px;
+  margin: 10px 0 13px;
+}
+
+#view-interns .interns-progress div { border-radius: 7px; padding: 6px 8px; background: var(--raised); }
+#view-interns .interns-progress dt { font-size: 11px; color: var(--muted); }
+#view-interns .interns-progress dd { font-size: 17px; font-weight: 650; font-variant-numeric: tabular-nums; }
+#view-interns .interns-github { display: flex; flex-wrap: wrap; gap: 8px 15px; align-items: start; justify-content: space-between; }
+#view-interns .interns-github > div, #view-interns .panel-heading { min-width: 0; overflow-wrap: anywhere; }
+#view-interns .interns-github h3 { margin-bottom: 4px; }
+#view-interns .interns-entry-notes { white-space: pre-wrap; }
+
+@media (max-width: 850px) {
+  #view-interns .interns-layout { grid-template-columns: minmax(0, 1fr); }
+}

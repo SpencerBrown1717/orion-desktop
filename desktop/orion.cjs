@@ -7,6 +7,7 @@ const callbackPath = '/orion/callback';
 const connected = { connected: true, label: 'Orion workspace' };
 const disconnected = { connected: false };
 const maxPayload = 512 * 1024;
+const maxToolArguments = 4_100_000;
 const connectTimeout = 10 * 60 * 1000;
 
 function publicError(message) {
@@ -25,6 +26,31 @@ const item = (kind, id, title, detail) => ({
   detail,
 });
 const todo = (items) => ({ items });
+const toolName = (value) => typeof value === 'string' && /^[a-z][a-z0-9_]{0,79}$/.test(value);
+
+function descriptor(value) {
+  if (!object(value) || !toolName(value.name) || typeof value.description !== 'string'
+    || !object(value.inputSchema) || value.inputSchema.type !== 'object' || !object(value.annotations)) return null;
+  const { readOnlyHint, destructiveHint, openWorldHint } = value.annotations;
+  if ([readOnlyHint, destructiveHint, openWorldHint].some((flag) => typeof flag !== 'boolean')) return null;
+  return {
+    name: value.name,
+    description: value.description.slice(0, 4000),
+    ...(typeof value.title === 'string' && clean(value.title) ? { title: clean(value.title) } : {}),
+    inputSchema: value.inputSchema,
+    annotations: { readOnlyHint, destructiveHint, openWorldHint },
+  };
+}
+
+function toolResponse(rpcResult) {
+  const block = rpcResult?.content?.[0];
+  if (typeof rpcResult?.isError !== 'boolean' || block?.type !== 'text' || typeof block.text !== 'string') return null;
+  try {
+    return { isError: rpcResult.isError, result: JSON.parse(block.text) };
+  } catch {
+    return null;
+  }
+}
 
 const actions = {
   reply: 'Review reply',
@@ -372,33 +398,56 @@ function createOrionClient({ getSecret, setSecret, deleteSecret, openExternal, f
     });
   }
 
+  function checkRevision(expectedRevision) {
+    if (revision !== expectedRevision) throw publicError('Orion was disconnected.');
+  }
+
+  async function mcp(body, expectedRevision, readOnly) {
+    const token = await accessToken(undefined, expectedRevision);
+    async function attempt(bearer) {
+      checkRevision(expectedRevision);
+      return request('/api/mcp', body, bearer).catch((error) => {
+        if (readOnly) throw error;
+        throw publicError('Orion could not confirm the outcome. Check Activity before running the tool again.');
+      });
+    }
+    let response = await attempt(token);
+    if (readOnly && response.status === 401) {
+      await response.body?.cancel();
+      response = await attempt(await accessToken(token, expectedRevision));
+    }
+    if (!response.ok) {
+      await response.body?.cancel();
+      if (response.status === 401 && !readOnly) {
+        // Authenticate again for the next user-initiated call, without repeating this one.
+        await accessToken(token, expectedRevision);
+        throw publicError('Orion refreshed your connection. Review the tool and run it again if needed.');
+      }
+      throw publicError(response.status === 401
+        ? 'Orion could not authorize this connection. Disconnect it and connect again.'
+        : readOnly ? 'Orion could not load your workspace. Try again in a moment.'
+          : 'Orion could not confirm the outcome. Check Activity before running the tool again.');
+    }
+    const results = await dataFrom(response).catch((error) => {
+      if (readOnly) throw error;
+      throw publicError('Orion could not confirm the outcome. Check Activity before running the tool again.');
+    });
+    checkRevision(expectedRevision);
+    return results;
+  }
+
   async function report(expectedRevision) {
     const body = reads.map(([, name, args], index) => ({
       jsonrpc: '2.0', id: index + 1, method: 'tools/call', params: { name, arguments: args },
     }));
-    const token = await accessToken(undefined, expectedRevision);
-    let response = await request('/api/mcp', body, token);
-    if (response.status === 401) {
-      await response.body?.cancel();
-      response = await request('/api/mcp', body, await accessToken(token, expectedRevision));
-    }
-    if (!response.ok) {
-      await response.body?.cancel();
-      throw publicError(response.status === 401
-        ? 'Orion could not authorize this connection. Disconnect it and connect again.'
-        : 'Orion could not load your workspace. Try again in a moment.');
-    }
-    const results = await dataFrom(response);
+    const results = await mcp(body, expectedRevision, true);
     if (!Array.isArray(results)) throw publicError('Orion returned an unreadable workspace response.');
-    if (revision !== expectedRevision) throw publicError('Orion was disconnected.');
     return Object.fromEntries(reads.map(([key, , , project], index) => {
-      const result = results.find((entry) => entry?.jsonrpc === '2.0' && entry.id === index + 1)?.result;
-      const block = result?.content?.[0];
+      const response = toolResponse(results.find((entry) => entry?.jsonrpc === '2.0' && entry.id === index + 1)?.result);
       let output;
-      if (result?.isError === false && block?.type === 'text' && typeof block.text === 'string') {
+      if (response?.isError === false && object(response.result) && typeof response.result.error !== 'string') {
         try {
-          const data = JSON.parse(block.text);
-          if (object(data) && typeof data.error !== 'string') output = project(data);
+          output = project(response.result);
         } catch {
           // An unavailable department stays visibly separate from a verified empty list.
         }
@@ -414,7 +463,35 @@ function createOrionClient({ getSecret, setSecret, deleteSecret, openExternal, f
     return pending;
   }
 
-  return { status, connect, disconnect, read };
+  async function listTools() {
+    const reply = await mcp({ jsonrpc: '2.0', id: 1, method: 'tools/list' }, revision, true);
+    if (reply?.jsonrpc !== '2.0' || reply.id !== 1 || !Array.isArray(reply.result?.tools)
+      || reply.result.tools.length > 200) throw publicError('Orion returned an unreadable tool catalog.');
+    const catalog = reply.result.tools.map(descriptor);
+    if (catalog.some((tool) => !tool) || new Set(catalog.map((tool) => tool.name)).size !== catalog.length) {
+      throw publicError('Orion returned an unreadable tool catalog.');
+    }
+    return catalog;
+  }
+
+  async function callTool(name, args, { readOnly = false } = {}) {
+    if (!toolName(name) || !object(args)) throw publicError('Choose a tool and enter its arguments as a JSON object.');
+    let argumentsJson;
+    try {
+      const encoded = JSON.stringify(args);
+      if (Buffer.byteLength(encoded) <= maxToolArguments) argumentsJson = JSON.parse(encoded);
+    } catch {
+      // Serialization errors are reported without including argument contents.
+    }
+    if (!object(argumentsJson)) throw publicError('Enter a valid JSON object of at most 4.1 MB for the tool arguments.');
+    const reply = await mcp({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: argumentsJson } }, revision, readOnly === true);
+    const result = reply?.jsonrpc === '2.0' && reply.id === 1 && toolResponse(reply.result);
+    if (!result) throw publicError(readOnly === true ? 'Orion returned an unreadable tool result.'
+      : 'Orion could not confirm the outcome. Check Activity before running the tool again.');
+    return result;
+  }
+
+  return { status, connect, disconnect, read, listTools, callTool };
 }
 
 module.exports = { createOrionClient };

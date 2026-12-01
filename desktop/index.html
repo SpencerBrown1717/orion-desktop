@@ -7,7 +7,18 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
   <title>Orion AI</title>
   <link rel="stylesheet" href="./styles.css">
+  <link rel="stylesheet" href="./extensions/training.css">
+  <link rel="stylesheet" href="./extensions/interns.css">
+  <script defer src="./extensions/interns-ui.js"></script>
+  <link rel="stylesheet" href="./extensions/directory.css">
+  <link rel="stylesheet" href="./extensions/firm-files.css">
+  <script defer src="./extensions/firm-files-ui.js"></script>
+  <script defer src="./extensions/directory-ui.js"></script>
+  <script defer src="./tools.js"></script>
   <script defer src="./renderer.js"></script>
+  <script defer src="./extensions/pipeline-ui.js"></script>
+  <script defer src="./extensions/systems-ui.js"></script>
+  <script defer src="./extensions/training-ui.js"></script>
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
@@ -22,6 +33,13 @@
         <button type="button" data-view="overview" aria-current="page"><i class="icon icon-overview" aria-hidden="true"></i>Overview</button>
         <button type="button" data-view="queue"><i class="icon icon-queue" aria-hidden="true"></i>Review queue<span id="queue-badge" class="nav-count" hidden></span></button>
         <button type="button" data-view="history"><i class="icon icon-history" aria-hidden="true"></i>Run history</button>
+        <button type="button" data-view="directory"><i class="icon icon-overview" aria-hidden="true"></i>Workflows</button>
+        <button type="button" data-view="tools"><i class="icon icon-tools" aria-hidden="true"></i>Connected tools</button>
+        <button type="button" data-view="interns"><i class="icon icon-queue" aria-hidden="true"></i>Interns</button>
+        <button type="button" data-view="firms"><i class="icon icon-accounting" aria-hidden="true"></i>Firm files</button>
+        <button type="button" data-view="pipeline"><i class="icon icon-sales" aria-hidden="true"></i>Pipeline CSV</button>
+        <button type="button" data-view="systems"><i class="icon icon-accounting" aria-hidden="true"></i>Systems</button>
+        <button type="button" data-view="training"><i class="icon icon-training" aria-hidden="true"></i>WAM Studio</button>
         <button type="button" data-view="settings"><i class="icon icon-settings" aria-hidden="true"></i>Settings</button>
       </nav>
       <div class="rail-footer">
@@ -35,7 +53,7 @@
         <span class="workspace-label">Business operations</span>
         <div class="topbar-right">
           <time id="today"></time>
-          <button type="button" id="mode-status" class="mode-pill"><i class="dot" aria-hidden="true"></i><span id="mode-label">Starting</span></button>
+          <button type="button" id="connection-status" class="connection-pill"><i class="dot" aria-hidden="true"></i><span id="connection-label">Starting</span></button>
         </div>
       </header>
       <main id="main" tabindex="-1">
@@ -144,25 +162,13 @@
             <h1 id="settings-title">Settings</h1>
             <p>Connect your Orion workspace and choose when to run reviews.</p>
           </div>
-          <section class="panel settings-panel" aria-labelledby="mode-title">
+          <section class="panel settings-panel" aria-labelledby="workspace-connection-title">
             <div class="settings-heading">
-              <h2 id="mode-title">Data source</h2>
-              <p>Demo and workspace runs have separate queues and receipts.</p>
+              <h2 id="workspace-connection-title">Workspace connection</h2>
             </div>
-            <fieldset class="mode-options" id="mode-options">
-              <legend class="visually-hidden">Data source</legend>
-              <label class="mode-option">
-                <input type="radio" name="mode" value="demo">
-                <span><strong>Demo</strong><small>Practice with sample business records.</small></span>
-              </label>
-              <label class="mode-option">
-                <input type="radio" name="mode" value="connected">
-                <span><strong>Orion workspace</strong><small>Run reviews on your authorized workspace.</small></span>
-              </label>
-            </fieldset>
-            <div class="connection-panel" id="connection-panel" hidden>
+            <div class="connection-panel" id="connection-panel">
               <div><strong id="connection-name">Workspace disconnected</strong><p id="connection-detail">Sign in to Orion in your browser to connect this desktop.</p></div>
-              <button type="button" class="button button-primary" id="connect">Connect Orion</button>
+              <button type="button" class="button button-primary" id="connect" disabled>Connect Orion</button>
               <button type="button" class="button button-secondary" id="disconnect" hidden>Disconnect</button>
             </div>
           </section>
@@ -181,6 +187,406 @@
               <p id="schedule-summary" class="hint" role="status"></p>
             </form>
           </section>
+        </section>
+        <section id="view-pipeline" aria-labelledby="pipeline-title" hidden>
+          <div class="page-title">
+            <h1 id="pipeline-title">Local pipeline</h1>
+            <p>Find overdue sales follow-ups and proposal next steps from a CSV on this Mac.</p>
+          </div>
+          <div id="pipeline-notice" class="notice" role="status" hidden></div>
+
+          <section class="panel settings-panel" aria-labelledby="pipeline-source-title">
+            <div class="settings-heading">
+              <h2 id="pipeline-source-title">Pipeline records</h2>
+              <p id="pipeline-dataset" aria-live="polite">Loading local pipeline…</p>
+            </div>
+            <div class="schedule-controls">
+              <button type="button" class="button button-primary" id="pipeline-import" disabled>Import CSV</button>
+            </div>
+            <details class="hint">
+              <summary>CSV format</summary>
+              <p>Use <code>company,contact,stage,last_contacted_at</code>. Stages are lead, qualified, proposal, won, and lost.</p>
+              <p>Leave the date blank for a new contact, or use YYYY-MM-DD. Import up to 250 records per CSV.</p>
+            </details>
+          </section>
+
+          <section class="panel settings-panel" aria-labelledby="pipeline-control-title">
+            <div class="settings-heading">
+              <h2 id="pipeline-control-title">Review controls</h2>
+              <p>Supervised reviews wait for approval. Automatic reviews prepare a local report when due.</p>
+            </div>
+            <form id="pipeline-settings">
+              <div class="queue-controls">
+                <label>Review mode
+                  <select id="pipeline-mode" disabled>
+                    <option value="supervised">Supervised</option>
+                    <option value="automatic">Automatic</option>
+                  </select>
+                </label>
+                <label>Run interval
+                  <select id="pipeline-interval" disabled>
+                    <option value="">Schedule off</option>
+                    <option value="15">Every 15 minutes</option>
+                    <option value="60">Hourly</option>
+                    <option value="360">Every 6 hours</option>
+                    <option value="1440">Daily</option>
+                    <option value="10080">Weekly</option>
+                  </select>
+                </label>
+              </div>
+              <label class="checkbox-label"><input type="checkbox" id="pipeline-paused" disabled>Pause pipeline reviews</label>
+              <p id="pipeline-next" class="hint"></p>
+              <div class="schedule-controls">
+                <button type="submit" class="button button-secondary" id="pipeline-save" disabled>Save settings</button>
+                <button type="button" class="button button-primary" id="pipeline-run" disabled>Request review</button>
+              </div>
+            </form>
+          </section>
+
+          <section class="panel settings-panel" id="pipeline-approval" aria-labelledby="pipeline-approval-title" hidden>
+            <div class="settings-heading">
+              <h2 id="pipeline-approval-title">Review awaiting approval</h2>
+              <p id="pipeline-approval-detail"></p>
+            </div>
+            <div class="schedule-controls">
+              <button type="button" class="button button-primary" id="pipeline-approve">Approve review</button>
+              <button type="button" class="button button-secondary" id="pipeline-reject">Dismiss review</button>
+            </div>
+          </section>
+
+          <section class="panel settings-panel" aria-labelledby="pipeline-report-title">
+            <div class="panel-heading">
+              <h2 id="pipeline-report-title" tabindex="-1">Follow-up report</h2>
+              <button type="button" class="text-button" id="pipeline-export" hidden>Export receipt</button>
+            </div>
+            <div id="pipeline-report"></div>
+          </section>
+
+          <section class="panel settings-panel" aria-labelledby="pipeline-runs-title">
+            <div class="panel-heading"><h2 id="pipeline-runs-title">Pipeline run history</h2></div>
+            <div id="pipeline-runs"></div>
+          </section>
+
+          <section class="panel settings-panel" aria-labelledby="pipeline-audit-title">
+            <div class="panel-heading"><h2 id="pipeline-audit-title">Recent pipeline activity</h2></div>
+            <div id="pipeline-audit"></div>
+          </section>
+        </section>
+        <section id="view-systems" aria-labelledby="systems-title" hidden>
+          <div class="page-title">
+            <h1 id="systems-title">Systems</h1>
+            <p>Monitor local compute, storage, and Katmai USB presence.</p>
+          </div>
+          <div id="systems-notice" class="notice" role="status" hidden></div>
+          <section class="panel" aria-labelledby="systems-monitor-title">
+            <div class="panel-heading">
+              <h2 id="systems-monitor-title">Local monitor</h2>
+              <div class="schedule-controls">
+                <button type="button" id="systems-sample" class="button button-primary" disabled>Take snapshot</button>
+                <button type="button" id="systems-monitor" class="button button-secondary" disabled>Enable monitoring</button>
+              </div>
+            </div>
+            <p id="systems-monitor-status" class="record-detail">Loading monitoring schedule…</p>
+            <p id="systems-host" class="hint"></p>
+          </section>
+          <div class="summary-grid" aria-label="Host capacity">
+            <div class="summary-card">
+              <span class="summary-title">Logical CPUs</span>
+              <strong id="systems-cpu">—</strong>
+              <span class="summary-link" id="systems-load">1-minute load</span>
+            </div>
+            <div class="summary-card">
+              <span class="summary-title">Free memory</span>
+              <strong id="systems-memory">—</strong>
+              <span class="summary-link" id="systems-memory-total">Physical memory</span>
+            </div>
+            <div class="summary-card">
+              <span class="summary-title">Available storage</span>
+              <strong id="systems-disk">—</strong>
+              <span class="summary-link" id="systems-disk-total">Workspace volume</span>
+            </div>
+          </div>
+          <div class="overview-grid">
+            <section class="panel" aria-labelledby="systems-katmai-title">
+              <div class="panel-heading">
+                <h2 id="systems-katmai-title">Katmai USB</h2>
+                <span id="systems-katmai-status" class="record-status">Awaiting snapshot</span>
+              </div>
+              <p id="systems-katmai-detail" class="record-detail">Take a snapshot to check this computer’s USB inventory.</p>
+              <p id="systems-katmai-source" class="hint" hidden></p>
+              <ul id="systems-devices" class="records" aria-label="USB candidates" hidden></ul>
+            </section>
+            <section class="panel" aria-labelledby="systems-samples-title">
+              <div class="panel-heading">
+                <h2 id="systems-samples-title">Recent snapshots</h2>
+              </div>
+              <p id="systems-empty" class="empty">No snapshots recorded yet.</p>
+              <ul id="systems-samples" class="records" hidden></ul>
+            </section>
+          </div>
+        </section>
+<section id="view-training" aria-labelledby="training-title" hidden>
+  <div class="page-title">
+    <h1 id="training-title">WAM Studio</h1>
+    <p>Pretrain a world-action model on your Mac to predict what changes after a business action.</p>
+  </div>
+  <div id="wam-notice" class="notice" role="status" hidden></div>
+  <div class="wam-columns">
+    <section class="panel wam-panel" aria-labelledby="wam-dataset-title">
+      <div class="settings-heading">
+        <h2 id="wam-dataset-title">Training dataset</h2>
+        <p id="wam-dataset-summary">Import a JSONL dataset of business transitions.</p>
+      </div>
+      <div class="wam-actions">
+        <button type="button" class="button button-primary" id="wam-import" disabled>Import JSONL</button>
+      </div>
+      <details class="wam-format">
+        <summary>Dataset format</summary>
+        <p>Use one transition per line, the same numeric features in every state, and at least two distinct starting states for each action. Orion accepts up to 2 MiB and 4,000 transitions.</p>
+        <pre tabindex="0"><code>{"state":{"backlog":40,"capacity":8},"action":"prioritize","nextState":{"backlog":36,"capacity":8}}</code></pre>
+      </details>
+    </section>
+    <section class="panel wam-panel" aria-labelledby="wam-train-title">
+      <div class="settings-heading">
+        <h2 id="wam-train-title">Local pretraining</h2>
+        <p id="wam-status" role="status">Checking the latest checkpoint…</p>
+      </div>
+      <form id="wam-train-form" class="wam-actions">
+        <label class="wam-field" for="wam-epochs">Epochs
+          <input type="number" id="wam-epochs" min="1" max="400" value="180" required disabled>
+        </label>
+        <button type="submit" id="wam-train" class="button button-primary" disabled>Train model</button>
+        <button type="button" id="wam-cancel" class="button button-secondary" hidden>Stop training</button>
+      </form>
+    </section>
+  </div>
+  <div class="wam-columns wam-results" id="wam-results" hidden>
+    <section class="panel wam-panel" aria-labelledby="wam-evaluation-title">
+      <div class="panel-heading">
+        <h2 id="wam-evaluation-title">Checkpoint evaluation</h2>
+        <button type="button" class="text-button" id="wam-export">Export checkpoint<span aria-hidden="true"> →</span></button>
+      </div>
+      <p id="wam-checkpoint" class="hint wam-checkpoint"></p>
+      <dl id="wam-metrics" class="wam-metrics"></dl>
+      <div class="wam-table-scroll">
+        <table id="wam-feature-metrics" class="wam-table">
+          <caption class="visually-hidden">Held-out metrics by feature</caption>
+          <thead><tr><th scope="col">Feature</th><th scope="col">MAE</th><th scope="col">Baseline MAE</th><th scope="col">RMSE</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <p class="hint">Baseline assumes the state stays the same. Feature-level errors use the original units.</p>
+    </section>
+    <section class="panel wam-panel" aria-labelledby="wam-predict-title">
+      <div class="settings-heading">
+        <h2 id="wam-predict-title">Predict a transition</h2>
+        <p>Enter a starting state and an action from the training dataset.</p>
+      </div>
+      <form id="wam-predict-form" class="wam-predict">
+        <label class="wam-field" for="wam-action">Action<select id="wam-action" required></select></label>
+        <div id="wam-features" class="wam-feature-fields"></div>
+        <div><button type="submit" class="button button-primary" id="wam-predict">Predict next state</button></div>
+      </form>
+      <div id="wam-prediction" class="wam-prediction" aria-live="polite" hidden>
+        <h3>Predicted next state</h3>
+        <dl id="wam-prediction-values" class="wam-metrics"></dl>
+      </div>
+    </section>
+  </div>
+</section>
+        <section id="view-tools" aria-labelledby="tools-title" hidden>
+          <div class="page-title">
+            <h1 id="tools-title">Connected tools</h1>
+            <p>Find and run the tools available to your Orion workspace.</p>
+          </div>
+          <div class="panel tools-gate" id="tools-gate">
+            <h2 id="tools-gate-title">Connect Orion to browse tools</h2>
+            <p id="tools-gate-detail">Tools use your authorized workspace.</p>
+            <button class="button button-primary" type="button" id="tools-settings">Open settings</button>
+            <button class="button button-secondary" type="button" id="tools-retry" hidden>Try again</button>
+          </div>
+          <div class="tools-layout" id="tools-layout" hidden>
+            <section class="panel tools-catalog" aria-label="Tool catalog">
+              <label for="tools-search">Search tools</label>
+              <input type="search" id="tools-search" placeholder="Name or description" autocomplete="off" spellcheck="false">
+              <label for="tools-category">Category</label>
+              <select id="tools-category"><option value="all">All categories</option></select>
+              <p class="hint tools-matches" id="tools-matches" role="status"></p>
+              <div id="tools-list" class="tools-list"></div>
+            </section>
+            <section class="panel tool-detail" aria-labelledby="tool-name">
+              <div class="tool-detail-head">
+                <div>
+                  <h2 id="tool-name">Select a tool</h2>
+                  <p id="tool-id" class="tool-id" hidden></p>
+                </div>
+                <span id="tool-execution" class="tool-kind" hidden></span>
+              </div>
+              <p id="tool-description" class="tool-description"></p>
+              <p id="tool-note" class="hint"></p>
+              <form id="tool-form" hidden>
+                <div id="tool-fields" class="tool-fields"></div>
+                <button type="submit" id="tool-run" class="button button-primary">Run tool</button>
+              </form>
+              <button type="button" id="tool-open" class="button button-primary" hidden>Open in Orion ↗</button>
+              <p id="tool-status" class="hint tool-status" role="status" hidden></p>
+              <button type="button" id="tool-approvals" class="button button-secondary" hidden>Open approvals ↗</button>
+              <section id="tool-result" class="tool-result" aria-labelledby="tool-result-title" hidden>
+                <h3 id="tool-result-title">Result</h3>
+                <div id="tool-result-content"></div>
+              </section>
+            </section>
+          </div>
+        </section>
+
+        <section id="view-directory" aria-labelledby="directory-title" hidden>
+          <div class="page-title">
+            <h1 id="directory-title">Workflows</h1>
+            <p>Find the tools for running your firm. Web workflows use the account signed in to Orion in your browser.</p>
+          </div>
+          <div class="panel">
+            <div class="directory-filters">
+              <label>Find a tool<input type="search" id="directory-search" placeholder="Search workflows"></label>
+              <label>Category<select id="directory-category"><option value="">All categories</option></select></label>
+            </div>
+            <p id="directory-status" class="hint" role="status">Loading workflows…</p>
+          </div>
+          <div id="directory-results" class="directory-grid"></div>
+        </section>
+        <section id="view-firms" aria-labelledby="firms-title" hidden>
+          <div class="page-title">
+            <h1 id="firms-title">Firm CSV library</h1>
+            <p>Keep CSV files in separate firm libraries on this computer. Your Orion web sign-in is managed separately.</p>
+          </div>
+          <div id="firm-files-notice" class="notice" role="status" hidden></div>
+          <div class="overview-grid firm-library-grid">
+            <section class="panel" aria-labelledby="firm-library-title">
+              <div class="panel-heading"><h2 id="firm-library-title">Local firm</h2></div>
+              <label class="firm-field" for="firm-files-select">Current library</label>
+              <select id="firm-files-select" class="firm-input" disabled>
+                <option value="">Loading firms…</option>
+              </select>
+              <form id="firm-files-create" class="firm-add">
+                <label class="firm-field" for="firm-files-name">New firm name</label>
+                <div class="firm-add-controls">
+                  <input id="firm-files-name" class="firm-input" type="text" maxlength="100" required disabled>
+                  <button type="submit" id="firm-files-submit" class="button button-secondary" disabled>Add firm</button>
+                </div>
+              </form>
+            </section>
+            <section class="panel" aria-labelledby="firm-csv-title">
+              <div class="panel-heading">
+                <h2 id="firm-csv-title">CSV files</h2>
+                <button type="button" id="firm-files-import" class="button button-primary" disabled>Import CSV</button>
+              </div>
+              <p id="firm-files-empty" class="empty">Loading the file library…</p>
+              <ul id="firm-files-list" class="records" aria-label="Saved CSV files" hidden></ul>
+            </section>
+          </div>
+          <div class="panel settings-panel">
+            <div class="panel-heading"><h2>Use a saved list in outbound</h2></div>
+            <p class="record-detail">Export the CSV and import it into the matching firm’s Orion account. Campaign review, owner approval, and sending use Orion’s web workflow.</p>
+            <button type="button" class="text-button" id="firm-import-orion">Open Orion contact import ↗</button>
+          </div>
+        </section>
+        <section id="view-interns" aria-labelledby="interns-title" hidden>
+          <div class="page-title">
+            <h1 id="interns-title">Interns</h1>
+            <p>Track customer discovery, GitHub pushes, and local reminders for each firm.</p>
+          </div>
+          <div class="panel settings-panel">
+            <p class="record-detail">This roster is stored on this Mac. The hosted program supports private intern links and email reminders.</p>
+            <button type="button" class="text-button" id="interns-open-web">Open hosted intern program ↗</button>
+          </div>
+          <div id="interns-notice" class="notice" role="status" hidden></div>
+          <div class="interns-layout">
+            <section class="panel interns-roster" aria-labelledby="interns-roster-title">
+              <div class="panel-heading"><h2 id="interns-roster-title">Roster</h2></div>
+              <label class="interns-field">Local firm
+                <select id="interns-firm" disabled><option value="">Loading firms…</option></select>
+              </label>
+              <div id="interns-no-firms" class="empty" hidden>
+                <p>Add a local firm to start its roster.</p>
+                <button type="button" class="text-button" data-view="firms">Open Firm files</button>
+              </div>
+              <label class="interns-field" id="interns-person-field" hidden>Intern
+                <select id="interns-person" disabled></select>
+              </label>
+              <form id="interns-add" class="interns-form" hidden>
+                <h3>Add intern</h3>
+                <label class="interns-field">Name
+                  <input id="interns-add-name" type="text" required maxlength="100">
+                </label>
+                <label class="interns-field">GitHub repository
+                  <input id="interns-add-repo" type="text" placeholder="owner/repository" required maxlength="140" autocapitalize="off" spellcheck="false">
+                </label>
+                <label class="interns-field">GitHub username
+                  <input id="interns-add-login" type="text" required maxlength="39" autocapitalize="off" spellcheck="false">
+                </label>
+                <label class="interns-field" id="interns-add-start-field">Program start
+                  <input id="interns-add-start" type="date" required>
+                </label>
+                <button type="submit" class="button button-secondary" id="interns-add-submit">Add intern</button>
+              </form>
+            </section>
+            <div class="interns-program">
+              <section class="panel" id="interns-monitor-panel" aria-labelledby="interns-monitor-title" hidden>
+                <div class="panel-heading">
+                  <h2 id="interns-monitor-title">Scheduled checks</h2>
+                  <button type="button" id="interns-monitor" class="button button-secondary">Enable checks</button>
+                </div>
+                <p id="interns-monitor-status" class="record-detail"></p>
+              </section>
+              <section class="panel" id="interns-empty" aria-labelledby="interns-empty-title">
+                <div class="panel-heading"><h2 id="interns-empty-title">Intern program</h2></div>
+                <p id="interns-empty-copy" class="empty">Choose a firm to view its intern program.</p>
+              </section>
+              <section class="panel" id="interns-profile" aria-labelledby="interns-profile-title" hidden>
+                <div class="panel-heading">
+                  <h2 id="interns-profile-title"></h2>
+                  <span id="interns-profile-start" class="record-detail"></span>
+                </div>
+                <p class="hint">I-Corps-style goal of 12 interviews in three weeks, four per week.</p>
+                <dl class="interns-progress" aria-label="Interview progress">
+                  <div><dt>Overall</dt><dd id="interns-count-total">0 / 12</dd></div>
+                  <div><dt>Week 1</dt><dd id="interns-count-week-1">0 / 4</dd></div>
+                  <div><dt>Week 2</dt><dd id="interns-count-week-2">0 / 4</dd></div>
+                  <div><dt>Week 3</dt><dd id="interns-count-week-3">0 / 4</dd></div>
+                </dl>
+                <div class="interns-github">
+                  <div>
+                    <h3>GitHub activity</h3>
+                    <p id="interns-github-assignment" class="record-detail"></p>
+                    <p id="interns-github-push" class="record-detail"></p>
+                    <p id="interns-github-detail" class="hint"></p>
+                  </div>
+                  <button type="button" id="interns-github-check" class="button button-secondary">Check GitHub</button>
+                </div>
+              </section>
+              <section class="panel" id="interns-reminders-panel" aria-labelledby="interns-reminders-title" hidden>
+                <div class="panel-heading"><h2 id="interns-reminders-title">Reminders</h2></div>
+                <p id="interns-reminders-empty" class="empty">No reminders recorded yet.</p>
+                <ul id="interns-reminders" class="records" aria-label="Local reminders" hidden></ul>
+              </section>
+              <section class="panel" id="interns-discovery" aria-labelledby="interns-discovery-title" hidden>
+                <div class="panel-heading"><h2 id="interns-discovery-title">Customer discovery</h2></div>
+                <form id="interns-interview" class="interns-form">
+                  <label class="interns-field">Interview date
+                    <input id="interns-interview-date" type="date" required>
+                  </label>
+                  <label class="interns-field">Outcome
+                    <input id="interns-interview-outcome" type="text" required maxlength="150">
+                  </label>
+                  <label class="interns-field interns-field-notes">Notes
+                    <textarea id="interns-interview-notes" rows="3" maxlength="2000"></textarea>
+                  </label>
+                  <button type="submit" class="button button-primary" id="interns-interview-submit">Log interview</button>
+                </form>
+                <p id="interns-interviews-empty" class="empty">No interviews logged yet.</p>
+                <ul id="interns-interviews" class="records" aria-label="Logged interviews" hidden></ul>
+              </section>
+            </div>
+          </div>
         </section>
       </main>
     </div>

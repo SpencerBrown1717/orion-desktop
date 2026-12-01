@@ -5,52 +5,78 @@ on:
     tags: ['v*']
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  windows:
-    runs-on: windows-latest
+  build:
+    name: ${{ matrix.target }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: mac-arm64
+            runner: macos-15
+            pack: --mac dmg --arm64
+          - target: mac-x64
+            runner: macos-15-intel
+            pack: --mac dmg --x64
+          - target: win-x64
+            runner: windows-latest
+            pack: --win nsis --x64
+          - target: linux-x64
+            runner: ubuntu-22.04
+            pack: --linux AppImage deb --x64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 24
           cache: npm
+      - name: Install Linux packaging dependencies
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y fakeroot dpkg rpm xvfb
       - run: npm ci
-      - run: npx electron-builder --win nsis --x64 --publish never
-      - name: Upload Windows installer
+      - run: npx --no-install install-electron
+      - run: npm test
+      - name: Build installer
+        run: npx --no-install electron-builder ${{ matrix.pack }} --publish never
+      - run: node scripts/verify-bundle.cjs
+      - name: Verify packaged desktop (Mac)
+        if: runner.os == 'macOS'
         shell: bash
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          shopt -s nullglob
-          files=(dist/*.exe)
-          if [ "${#files[@]}" -eq 0 ]; then
-            echo "No Windows installer was produced."
-            exit 1
-          fi
-          gh release upload "$GITHUB_REF_NAME" "${files[@]}" --clobber
-
-  linux:
-    runs-on: ubuntu-22.04
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+          set -euo pipefail
+          for app in dist/mac*/*.app; do
+            codesign --verify --deep --strict "$app"
+            "$app/Contents/MacOS/Orion AI Desktop" --smoke-test
+          done
+          hdiutil verify dist/*.dmg
+      - name: Verify packaged desktop (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $exe = Resolve-Path 'dist/win-unpacked/Orion AI Desktop.exe'
+          $process = Start-Process -FilePath $exe -ArgumentList '--smoke-test' -Wait -PassThru -RedirectStandardOutput smoke.out -RedirectStandardError smoke.err
+          Get-Content smoke.out, smoke.err
+          if ($process.ExitCode -ne 0) { exit $process.ExitCode }
+      - name: Verify packaged desktop (Linux)
+        if: runner.os == 'Linux'
+        run: xvfb-run -a dist/linux-unpacked/orion-ai-desktop --smoke-test
+      - name: Build CLI archive
+        if: matrix.target == 'linux-x64'
+        run: npm run pack:cli
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          node-version: 24
-          cache: npm
-      - run: sudo apt-get update && sudo apt-get install -y fakeroot dpkg rpm
-      - run: npm ci
-      - run: npx electron-builder --linux AppImage deb --x64 --publish never
-      - name: Upload Linux installers
-        shell: bash
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          shopt -s nullglob
-          files=(dist/*.AppImage dist/*.deb)
-          if [ "${#files[@]}" -eq 0 ]; then
-            echo "No Linux installer was produced."
-            exit 1
-          fi
-          gh release upload "$GITHUB_REF_NAME" "${files[@]}" --clobber
+          name: ${{ matrix.target }}
+          if-no-files-found: error
+          path: |
+            dist/*.dmg
+            dist/*.exe
+            dist/*.deb
+            dist/*.AppImage
+            dist/orion-cli.tar.gz
+            scripts/install-cli.sh

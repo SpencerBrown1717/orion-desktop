@@ -175,3 +175,104 @@ test('a rejected refresh clears revoked credentials and stops before fetching fi
   assert.equal(secret(), null);
   assert.deepEqual(await client.status(), { connected: false });
 });
+
+const descriptor = (name, readOnlyHint) => ({
+  name, description: `Describe ${name}.`,
+  inputSchema: { type: 'object', properties: { limit: { type: 'integer', maximum: 25 } } },
+  annotations: { readOnlyHint, destructiveHint: false, openWorldHint: false },
+});
+
+test('discovers standard Orion descriptors and calls one tool with exact arguments', async () => {
+  const definition = descriptor('get_queue', true);
+  const { client } = fixture({
+    saved: storedSecret(),
+    fetchImpl: async (url, options) => {
+      assert.equal(url, `${origin}/api/mcp`);
+      assert.equal(options.headers.authorization, `Bearer ${accessToken}`);
+      const body = JSON.parse(options.body);
+      if (body.method === 'tools/list') {
+        return response({ jsonrpc: '2.0', id: body.id, result: { tools: [{ ...definition, serverExtra: 'ignored' }] } });
+      }
+      assert.deepEqual(body, { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'get_queue', arguments: { limit: 2 } } });
+      return response(toolAnswer(body.id, { people: [], due: 0 }));
+    },
+  });
+  assert.deepEqual(await client.listTools(), [definition]);
+  assert.deepEqual(await client.callTool('get_queue', { limit: 2 }, { readOnly: true }), { isError: false, result: { people: [], due: 0 } });
+});
+
+test('rejects malformed catalog descriptors and unsafe argument shapes', async () => {
+  const definition = { ...descriptor('get_queue', true), annotations: { readOnlyHint: 'yes' } };
+  let httpCalls = 0;
+  const { client } = fixture({
+    saved: storedSecret(),
+    fetchImpl: async () => {
+      httpCalls += 1;
+      return response({ jsonrpc: '2.0', id: 1, result: { tools: [definition] } });
+    },
+  });
+  await assert.rejects(client.listTools(), /unreadable tool catalog/);
+  await assert.rejects(client.callTool('get_queue', []), /JSON object/);
+  await assert.rejects(client.callTool('get_queue', { long: 'x'.repeat(4_100_000) }), /at most 4\.1 MB/);
+  assert.equal(httpCalls, 1);
+});
+
+test('returns explicit server tool errors and never retries uncertain writes', async () => {
+  const confirmedFailure = { error: 'Check the arguments.' };
+  const { client } = fixture({
+    saved: storedSecret(),
+    fetchImpl: async (_url, options) => {
+      const { id } = JSON.parse(options.body);
+      return response(toolAnswer(id, confirmedFailure, true));
+    },
+  });
+  assert.deepEqual(await client.callTool('add_team_task', {}), { isError: true, result: confirmedFailure });
+  let attempted = 0;
+  const { client: interrupted } = fixture({
+    saved: storedSecret(),
+    fetchImpl: async () => {
+      attempted += 1;
+      throw new Error('private transport detail');
+    },
+  });
+  await assert.rejects(interrupted.callTool('add_team_task', {}), /Check Activity before running/);
+  assert.equal(attempted, 1);
+});
+
+test('refreshes after an unauthorized response but leaves write retries to the user', async () => {
+  const paths = [];
+  const { client } = fixture({
+    saved: storedSecret(),
+    fetchImpl: async (url, options) => {
+      const path = new URL(url).pathname;
+      paths.push(path);
+      if (path === '/api/oauth/token') return response(grant(renewedToken));
+      if (options.headers.authorization === `Bearer ${accessToken}`) return response({}, 401);
+      return response(toolAnswer(1, { added: true }));
+    },
+  });
+  await assert.rejects(client.callTool('add_team_task', {}), /refreshed your connection/);
+  assert.deepEqual(paths, ['/api/mcp', '/api/oauth/token']);
+  assert.deepEqual(await client.callTool('add_team_task', {}), { isError: false, result: { added: true } });
+  assert.deepEqual(paths, ['/api/mcp', '/api/oauth/token', '/api/mcp']);
+});
+
+test('discard a tool response if its workspace was disconnected while the request was running', async () => {
+  let entered;
+  let complete;
+  const waiting = new Promise((resolve) => { entered = resolve; });
+  const pending = new Promise((resolve) => { complete = resolve; });
+  const { client } = fixture({
+    saved: storedSecret(),
+    fetchImpl: async (url) => {
+      if (url.endsWith('/api/oauth/revoke')) return response({});
+      entered();
+      return pending;
+    },
+  });
+  const call = client.callTool('get_queue', {}, { readOnly: true });
+  await waiting;
+  await client.disconnect();
+  complete(response(toolAnswer(1, { due: 1, people: [{ name: 'Old workspace' }] })));
+  await assert.rejects(call, /Orion was disconnected/);
+});

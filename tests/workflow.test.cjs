@@ -17,7 +17,7 @@ function report(key = 'private-crm-key') {
   };
 }
 
-function setup({ initial = null, connected = false, time = localTime(30, 8), read = async () => report() } = {}) {
+function setup({ initial = null, connected = false, time = localTime(30, 8), read = async () => report(), statusError = false } = {}) {
   let saved = structuredClone(initial);
   const updates = [];
   let statusChecks = 0;
@@ -25,6 +25,7 @@ function setup({ initial = null, connected = false, time = localTime(30, 8), rea
   const orion = {
     async status() {
       statusChecks++;
+      if (statusError) throw new Error('Credential store is locked.');
       return { connected, label: connected ? 'Orion workspace' : undefined };
     },
     async connect() {
@@ -51,6 +52,7 @@ function setup({ initial = null, connected = false, time = localTime(30, 8), rea
     data: () => structuredClone(saved),
     time: (next) => { time = next; },
     grant: (next) => { connected = next; },
+    lock: (next) => { statusError = next; },
     statusChecks: () => statusChecks,
     reads: () => reads,
     updates,
@@ -59,33 +61,38 @@ function setup({ initial = null, connected = false, time = localTime(30, 8), rea
 
 const dailyAtNine = { enabled: true, hour: 9, minute: 0 };
 
-test('runs the sample workspace without a connection and preserves local resolution across restarts', async () => {
+test('starts disconnected and only runs business reviews against an authorized workspace', async () => {
   const harness = setup();
   const workflow = harness.create();
   const initial = await workflow.getState();
-  assert.equal(initial.mode, 'demo');
+  assert.equal(initial.mode, 'connected');
+  assert.equal(initial.connection.connected, false);
   assert.equal(initial.schedule.enabled, false);
   assert.deepEqual(initial.items, []);
+  assert.deepEqual(initial.receipts, []);
+  assert.equal(workflow.setMode, undefined);
+  await assert.rejects(workflow.runNow(), /Connect Orion before running a workspace review/);
+  await assert.rejects(workflow.setSchedule(dailyAtNine), /Connect Orion before enabling scheduled reviews/);
+  await assert.rejects(workflow.resolveItem('connected-sales'), /Connect Orion before resolving/);
+  assert.deepEqual((await workflow.tick()).receipts, []);
+  assert.equal(harness.reads(), 0);
 
+  const connected = await workflow.connect();
+  assert.equal(connected.connection.connected, true);
   const first = await workflow.runNow();
   assert.equal(first.receipts[0].status, 'completed');
   assert.equal(first.receipts[0].trigger, 'manual');
-  assert.equal(first.receipts[0].counts.approvals, 1);
-  assert.ok(first.items.some((item) => item.category === 'sales' && item.title.includes('sample')));
+  assert.equal(first.receipts[0].counts.sales, 1);
   const item = first.items[0];
   await workflow.resolveItem(item.id);
-
-  const restarted = harness.create();
-  const repeated = await restarted.runNow();
-  assert.equal(repeated.items.length, first.items.length);
+  const repeated = await harness.create().runNow();
   assert.equal(repeated.items.find((row) => row.id === item.id).status, 'resolved');
-  assert.equal(harness.reads(), 0);
-  assert.equal(harness.statusChecks(), 2);
+  assert.equal(harness.reads(), 2);
   assert.ok(harness.updates.some((state) => state.running));
 });
 
 test('catches up the latest due slot only, skips pre-activation slots and remembers a claimed local day', async () => {
-  const harness = setup({ time: localTime(30, 10) });
+  const harness = setup({ connected: true, time: localTime(30, 10) });
   const workflow = harness.create();
   const enabled = await workflow.setSchedule(dailyAtNine);
   assert.equal(enabled.schedule.nextRunAt, localTime(31).toISOString());
@@ -116,7 +123,6 @@ test('keeps live receipts de-identified and distinguishes completed, partial and
     return live;
   } });
   const workflow = harness.create();
-  await workflow.setMode('connected');
   const first = await workflow.runNow();
   assert.equal(first.receipts[0].status, 'completed');
   assert.equal(first.receipts[0].counts.sales, 1);
@@ -156,7 +162,6 @@ test('shows known accounting and operations actions without taking their source 
     ] },
   }) });
   const workflow = harness.create();
-  await workflow.setMode('connected');
   const state = await workflow.runNow();
   assert.equal(state.receipts[0].counts.accounting, 2);
   assert.deepEqual(state.items.filter((item) => item.category === 'accounting').map(({ title }) => title), [
@@ -173,7 +178,6 @@ test('disables live runs immediately when a failed read discovers a lost grant',
     return report();
   } });
   const workflow = harness.create();
-  await workflow.setMode('connected');
   await workflow.setSchedule(dailyAtNine);
   await workflow.runNow();
   fail = true;
@@ -188,7 +192,7 @@ test('disables live runs immediately when a failed read discovers a lost grant',
   assert.doesNotMatch(JSON.stringify(state), /private/);
 });
 
-test('serializes manual runs and refuses a mode switch during a running review', async () => {
+test('serializes manual runs and refuses sign-out during a running review', async () => {
   const { promise: read, resolve: finishRead } = Promise.withResolvers();
   const { promise: reading, resolve: readStarted } = Promise.withResolvers();
   const harness = setup({ connected: true, read: () => {
@@ -196,34 +200,29 @@ test('serializes manual runs and refuses a mode switch during a running review',
     return read;
   } });
   const workflow = harness.create();
-  await workflow.setMode('connected');
   const pending = workflow.runNow();
   await reading;
   assert.equal((await workflow.runNow()).running, true);
   assert.equal((await workflow.tick()).running, true);
-  await assert.rejects(workflow.setMode('demo'), { publicMessage: 'Wait for the current Orion Desktop operation to finish.' });
+  await assert.rejects(workflow.disconnect(), { publicMessage: 'Wait for the current Orion Desktop operation to finish.' });
   finishRead(report());
   assert.equal((await pending).running, false);
   assert.equal(harness.reads(), 1);
 });
 
-test('continues scheduled reviews from the selected mode and clears live state on disconnect or new auth', async () => {
+test('runs scheduled reviews only with a connection and clears prior workspace state after explicit disconnect', async () => {
   const harness = setup();
   const workflow = harness.create();
-  await workflow.setSchedule(dailyAtNine);
   const authorized = await workflow.connect();
   assert.equal(authorized.mode, 'connected');
   assert.equal(authorized.schedule.enabled, false);
   await workflow.setSchedule(dailyAtNine);
   await workflow.runNow();
-  await workflow.setMode('demo');
   harness.time(localTime(30, 10));
-  const demo = await workflow.tick();
-  assert.equal(demo.mode, 'demo');
-  assert.equal(demo.receipts[0].trigger, 'scheduled');
-  assert.equal(harness.reads(), 1);
+  const scheduled = await workflow.tick();
+  assert.equal(scheduled.receipts[0].trigger, 'scheduled');
+  assert.equal(harness.reads(), 2);
 
-  await workflow.setMode('connected');
   const disconnected = await workflow.disconnect();
   assert.deepEqual(disconnected.connection, { connected: false, revoked: false });
   assert.equal(disconnected.schedule.enabled, false);
@@ -233,7 +232,6 @@ test('continues scheduled reviews from the selected mode and clears live state o
   const reauthorized = await workflow.connect();
   assert.equal(reauthorized.schedule.enabled, false);
   assert.deepEqual(reauthorized.receipts, []);
-  assert.equal((await workflow.setMode('demo')).schedule.enabled, true);
 });
 
 test('marks an interrupted scheduled review failed without reusing the claimed slot', async () => {
@@ -244,7 +242,6 @@ test('marks an interrupted scheduled review failed without reusing the claimed s
     return read;
   } });
   const workflow = original.create();
-  await workflow.setMode('connected');
   await workflow.setSchedule(dailyAtNine);
   original.time(localTime(30, 9));
   const pending = workflow.tick();
@@ -259,24 +256,78 @@ test('marks an interrupted scheduled review failed without reusing the claimed s
   await pending;
 });
 
-test('clears previously saved connected state when credentials are absent on relaunch', async () => {
-  const harness = setup({ connected: true });
-  const workflow = harness.create();
-  await workflow.setMode('connected');
+async function legacyReview() {
+  const original = setup({ connected: true });
+  const workflow = original.create();
   await workflow.setSchedule(dailyAtNine);
-  await workflow.runNow();
-  harness.grant(false);
+  let existing = await workflow.runNow();
+  existing = await workflow.resolveItem(existing.items[0].id);
+  const connected = original.data().workspace;
+  return {
+    existing,
+    connected,
+    versionOne: {
+      version: 1,
+      mode: 'demo',
+      workspaces: {
+        connected,
+        demo: {
+          ...connected,
+          items: [{ id: 'ignored-sample', detail: 'old demo item' }],
+          receipts: [{ id: 'ignored-sample-receipt', mode: 'demo' }],
+        },
+      },
+    },
+  };
+}
 
-  const state = await harness.create().getState();
-  assert.equal(state.mode, 'connected');
+test('migrates the connected schedule, receipts and resolved queue irrespective of the previous mode', async () => {
+  const { existing, connected, versionOne } = await legacyReview();
+  const harness = setup({ initial: versionOne, connected: true });
+  const workflow = harness.create();
+  const state = await workflow.getState();
+  assert.deepEqual(state, existing);
+  assert.equal(harness.reads(), 0);
+  assert.deepEqual(harness.data(), { version: 2, workspace: connected, awaitingBinding: false });
+  assert.doesNotMatch(JSON.stringify(harness.data()), /old demo|ignored-sample/);
+  const existingAgain = await harness.create().getState();
+  assert.deepEqual(existingAgain, existing);
+});
+
+test('keeps old records private when no grant exists and starts clean when a new account connects', async () => {
+  const { connected, versionOne } = await legacyReview();
+  const harness = setup({ initial: versionOne });
+  const workflow = harness.create();
+  const state = await workflow.getState();
   assert.equal(state.connection.connected, false);
   assert.equal(state.schedule.enabled, false);
   assert.deepEqual(state.items, []);
   assert.deepEqual(state.receipts, []);
+  assert.deepEqual(harness.data(), { version: 2, workspace: connected, awaitingBinding: true });
+  await assert.rejects(workflow.runNow(), /Connect Orion/);
+  harness.time(localTime(30, 15));
+  assert.equal((await workflow.tick()).receipts.length, 0);
+  assert.equal(harness.reads(), 0);
+
+  const reauthorized = await workflow.connect();
+  assert.equal(reauthorized.connection.connected, true);
+  assert.equal(reauthorized.schedule.enabled, false);
+  assert.deepEqual(reauthorized.receipts, []);
+  assert.deepEqual(reauthorized.items, []);
+});
+
+test('restores the existing authenticated workspace after the credential store unlocks', async () => {
+  const { existing, versionOne } = await legacyReview();
+  const harness = setup({ initial: versionOne, connected: true, statusError: true });
+  const workflow = harness.create();
+  assert.deepEqual((await workflow.getState()).items, []);
+  assert.equal(harness.data().awaitingBinding, false);
+  harness.lock(false);
+  assert.deepEqual(await workflow.connect(), existing);
 });
 
 test('limits retained receipts and preserves their order', async () => {
-  const harness = setup();
+  const harness = setup({ connected: true });
   const workflow = harness.create();
   for (let minute = 0; minute < 35; minute++) {
     harness.time(localTime(30, 9, minute));

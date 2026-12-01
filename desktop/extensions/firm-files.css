@@ -1,0 +1,42 @@
+#view-firms .firm-library-grid {
+  grid-template-columns: minmax(205px, .72fr) minmax(0, 1.28fr);
+  align-items: start;
+}
+
+#view-firms .firm-field {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 640;
+}
+
+#view-firms .firm-input {
+  width: 100%;
+  min-width: 0;
+  min-height: 40px;
+  border: 1px solid var(--line-strong);
+  border-radius: 7px;
+  padding: 5px 9px;
+  color: var(--ink);
+  background: var(--raised);
+}
+
+#view-firms .firm-add {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+#view-firms .firm-add-controls {
+  display: flex;
+  gap: 8px;
+}
+
+#view-firms .firm-add-controls .button {
+  flex: none;
+}
+
+@media (max-width: 840px) {
+  #view-firms .firm-library-grid { grid-template-columns: 1fr; }
+}

@@ -1,0 +1,9 @@
+.directory-filters { display: flex; flex-wrap: wrap; gap: 14px; align-items: flex-end; }
+.directory-filters label { display: grid; gap: 4px; color: var(--silver); font-size: 13px; }
+.directory-filters input { min-height: 38px; min-width: 0; padding: 6px 10px; background: var(--raised); color: var(--ink); border: 1px solid var(--line-strong); border-radius: 7px; }
+.directory-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 245px), 1fr)); gap: 10px; margin-top: 12px; }
+.directory-card { display: flex; flex-direction: column; gap: 6px; }
+.directory-card h2 { font-size: 16px; }
+.directory-card .text-button { align-self: start; margin-top: auto; padding-top: 6px; }
+#directory-status { margin-top: 9px; }
+@media (max-width: 630px) { .directory-filters label { flex: 1 1 135px; } }

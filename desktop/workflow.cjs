@@ -1,6 +1,5 @@
 const { createHash, randomUUID } = require('node:crypto');
 
-const MODES = ['demo', 'connected'];
 const RECEIPT_LIMIT = 30;
 const CATEGORIES = {
   sales: ['Sales follow-up', 'Check the due follow-ups and next steps in Orion.', 'sales'],
@@ -19,15 +18,6 @@ const LIVE_KINDS = {
     'Review assistant controls': ['assistant-paused', 'Assistant work is paused. Open Orion to check the controls.'],
   },
 };
-const DEMO_ITEMS = [
-  ['sales', 'Follow up on the sample pilot', 'The sample deal has a due follow-up. Review the next step in Sales.'],
-  ['accounting', 'Check the sample overdue invoice', 'The sample invoice is outstanding. Review its status in Accounting.'],
-  ['people', 'Review the sample onboarding task', 'Confirm the owner for a sample team member’s first-week checklist.'],
-  ['marketing', 'Review the sample launch post', 'A draft post is ready for review by its owner.'],
-  ['operations', 'Review the sample customer handoff', 'Check the implementation owner and next milestone.'],
-  ['approvals', 'Decide on the sample proposal', 'Review the sample proposal before resolving this item.'],
-];
-
 function blankWorkspace() {
   return {
     schedule: { enabled: false, hour: 9, minute: 0, activatedAt: null, lastSlot: null },
@@ -146,23 +136,12 @@ function reportData(report) {
   return { available, counts, items, evidence };
 }
 
-function demoData() {
-  return {
-    available: Object.keys(CATEGORIES),
-    counts: Object.fromEntries(DEMO_ITEMS.map(([category]) => [category, 1])),
-    items: DEMO_ITEMS.map(([category, title, detail]) => ({
-      id: `demo-${category}`, category, title, detail, target: CATEGORIES[category][2],
-    })),
-    evidence: {},
-  };
-}
-
 function reconcile(workspace, data, createdAt) {
   const available = new Set(data.available);
   const previous = new Map(workspace.items.map((item) => [item.id, item]));
   const updated = data.items.map((item) => {
     const existing = previous.get(item.id);
-    const oldEvidence = workspace.evidence[item.id];
+    const oldEvidence = workspace.evidence?.[item.id];
     const currentEvidence = data.evidence[item.id];
     const hasNewIssue = oldEvidence && currentEvidence
       && (currentEvidence.count > oldEvidence.count || currentEvidence.keys.some((key) => !oldEvidence.keys.includes(key)));
@@ -174,7 +153,7 @@ function reconcile(workspace, data, createdAt) {
   const retained = workspace.items.filter((item) => !available.has(item.category));
   const evidence = { ...data.evidence };
   for (const item of retained) {
-    if (workspace.evidence[item.id]) evidence[item.id] = workspace.evidence[item.id];
+    if (workspace.evidence?.[item.id]) evidence[item.id] = workspace.evidence[item.id];
   }
   return { items: [...updated, ...retained], evidence };
 }
@@ -191,10 +170,14 @@ function finished(workspace, attempt, time, result) {
 
 function createWorkflow({ load, save, orion, now = () => new Date(), onUpdate = () => {} }) {
   const saved = load();
-  let state = saved?.version === 1 ? saved : {
-    version: 1, mode: 'demo', workspaces: { demo: blankWorkspace(), connected: blankWorkspace() },
+  const legacyWorkspace = saved?.version === 1 ? saved.workspaces?.connected : undefined;
+  let state = saved?.version === 2 ? saved : {
+    version: 2,
+    workspace: legacyWorkspace ?? blankWorkspace(),
+    awaitingBinding: false,
   };
   let connection = { connected: false };
+  let showWorkspace = false;
   let operation = null;
   let startup;
 
@@ -203,15 +186,15 @@ function createWorkflow({ load, save, orion, now = () => new Date(), onUpdate = 
     state = next;
   }
 
-  function writeWorkspace(mode, workspace, selectedMode = state.mode) {
-    commit({ ...state, mode: selectedMode, workspaces: { ...state.workspaces, [mode]: workspace } });
+  function writeWorkspace(workspace, awaitingBinding = state.awaitingBinding) {
+    commit({ version: 2, workspace, awaitingBinding });
   }
 
   function snapshot() {
-    const { schedule, receipts, items, lastRunAt } = state.workspaces[state.mode];
+    const { schedule, receipts, items, lastRunAt } = showWorkspace ? state.workspace : blankWorkspace();
     const { enabled, hour, minute } = schedule;
     return structuredClone({
-      mode: state.mode,
+      mode: 'connected',
       connection: { ...connection, ...(operation === 'connecting' ? { connecting: true } : {}) },
       schedule: { enabled, hour, minute, nextRunAt: nextSlot(schedule, now()) },
       running: operation === 'running',
@@ -232,20 +215,25 @@ function createWorkflow({ load, save, orion, now = () => new Date(), onUpdate = 
     startup ??= (async () => {
       const observed = await orion.status().catch(() => null);
       connection = normalizeConnection(observed);
-      const recovered = { ...state.workspaces };
-      const live = recovered.connected;
-      if (observed?.connected === false && (live.schedule.enabled || live.lastRunAt || live.inFlight)) {
-        recovered.connected = blankWorkspace();
+      let workspace = state.workspace;
+      let awaitingBinding = state.awaitingBinding === true;
+      if (connection.connected && awaitingBinding) {
+        // A newly present grant cannot be attributed to a previously disconnected workspace.
+        workspace = blankWorkspace();
+        awaitingBinding = false;
+      } else if (observed?.connected === false) {
+        // Keep pre-upgrade records on disk, but never expose them to a new grant.
+        awaitingBinding = true;
       }
-      for (const mode of MODES) {
-        const workspace = recovered[mode];
-        if (workspace.inFlight) {
-          recovered[mode] = finished(workspace, workspace.inFlight, now(), {
-            status: 'failed', message: 'Orion Desktop closed before the review finished.', counts: {},
-          });
-        }
+      if (workspace.inFlight) {
+        workspace = finished(workspace, workspace.inFlight, now(), {
+          status: 'failed', message: 'Orion Desktop closed before the review finished.', counts: {},
+        });
       }
-      if (MODES.some((mode) => recovered[mode] !== state.workspaces[mode])) commit({ ...state, workspaces: recovered });
+      if (saved?.version === 1 || workspace !== state.workspace || (saved && awaitingBinding !== state.awaitingBinding)) {
+        writeWorkspace(workspace, awaitingBinding);
+      }
+      showWorkspace = connection.connected;
     })();
     return startup;
   }
@@ -257,45 +245,46 @@ function createWorkflow({ load, save, orion, now = () => new Date(), onUpdate = 
   async function run(trigger) {
     await ready();
     if (operation) return snapshot();
-    const mode = state.mode;
-    const workspace = state.workspaces[mode];
+    if (!connection.connected) {
+      if (trigger === 'scheduled') return snapshot();
+      throw publicError('Connect Orion before running a workspace review.');
+    }
+    const workspace = state.workspace;
     const started = now();
     const slot = trigger === 'scheduled' ? dueSlot(workspace.schedule, started) : null;
-    if (trigger === 'scheduled' && (!slot || (mode === 'connected' && !connection.connected))) return snapshot();
-    if (mode === 'connected' && !connection.connected) throw publicError('Connect Orion before running a workspace review.');
-    const attempt = { id: randomUUID(), mode, trigger, startedAt: started.toISOString() };
+    if (trigger === 'scheduled' && !slot) return snapshot();
+    const attempt = { id: randomUUID(), mode: 'connected', trigger, startedAt: started.toISOString() };
     const schedule = slot ? { ...workspace.schedule, lastSlot: slot } : workspace.schedule;
     operation = 'running';
     try {
-      writeWorkspace(mode, { ...workspace, schedule, inFlight: attempt });
+      writeWorkspace({ ...workspace, schedule, inFlight: attempt });
       publish();
       let data;
       let connectionLost = false;
       try {
-        data = mode === 'demo' ? demoData() : reportData(await orion.read());
+        data = reportData(await orion.read());
       } catch {
         data = { available: [] };
-        if (mode === 'connected') {
-          const observed = await orion.status().catch(() => null);
-          connectionLost = observed?.connected === false;
-          if (observed) connection = normalizeConnection(observed);
-        }
+        const observed = await orion.status().catch(() => null);
+        connectionLost = observed?.connected === false;
+        if (observed) connection = normalizeConnection(observed);
       }
-      const current = state.workspaces[mode];
+      const current = state.workspace;
       if (connectionLost) {
-        writeWorkspace(mode, finished(blankWorkspace(), attempt, now(), {
+        showWorkspace = false;
+        writeWorkspace(finished(blankWorkspace(), attempt, now(), {
           status: 'failed', counts: {}, message: 'The Orion connection ended. Connect the workspace again to continue reviews.',
-        }));
+        }), true);
+        showWorkspace = true;
       } else if (data.available.length === 0) {
-        writeWorkspace(mode, finished(current, attempt, now(), {
+        writeWorkspace(finished(current, attempt, now(), {
           status: 'failed', counts: {}, message: 'Orion could not read the workspace. Review items from the last successful read are still available.',
         }));
       } else {
         const partial = data.available.length < Object.keys(CATEGORIES).length;
         const reviewed = reconcile(current, data, attempt.startedAt);
-        let message = mode === 'demo' ? 'Sample workspace review completed.' : 'Orion workspace review completed.';
-        if (partial) message = 'Some areas were unavailable. Their existing review items were kept.';
-        writeWorkspace(mode, finished({ ...current, ...reviewed }, attempt, now(), {
+        const message = partial ? 'Some areas were unavailable. Their existing review items were kept.' : 'Orion workspace review completed.';
+        writeWorkspace(finished({ ...current, ...reviewed }, attempt, now(), {
           status: partial ? 'partial' : 'completed', counts: data.counts, message,
         }));
       }
@@ -321,50 +310,52 @@ function createWorkflow({ load, save, orion, now = () => new Date(), onUpdate = 
         throw publicError('Choose a valid daily review time.');
       }
       if (operation && operation !== 'running') requireIdle();
-      if (state.mode === 'connected' && enabled && !connection.connected) {
+      if (enabled && !connection.connected) {
         throw publicError('Connect Orion before enabling scheduled reviews.');
       }
-      const workspace = state.workspaces[state.mode];
+      const workspace = state.workspace;
       const schedule = workspace.schedule;
       if (schedule.enabled !== enabled || schedule.hour !== hour || schedule.minute !== minute) {
-        writeWorkspace(state.mode, {
+        writeWorkspace({
           ...workspace,
           schedule: { ...schedule, enabled, hour, minute, activatedAt: enabled ? now().toISOString() : null },
         });
       }
       return publish();
     },
-    async setMode(mode) {
-      await ready();
-      if (!MODES.includes(mode)) throw publicError('Choose Demo or Connected mode.');
-      requireIdle();
-      if (state.mode !== mode) commit({ ...state, mode });
-      return publish();
-    },
     async resolveItem(id) {
       await ready();
       if (operation && operation !== 'running') requireIdle();
-      const workspace = state.workspaces[state.mode];
+      if (!connection.connected) throw publicError('Connect Orion before resolving a workspace review item.');
+      const workspace = state.workspace;
       const item = workspace.items.find((entry) => entry.id === id);
       if (!item) throw publicError('This review item is no longer available.');
       if (item.status === 'resolved') return snapshot();
       const items = workspace.items.map((item) => item.id === id ? { ...item, status: 'resolved' } : item);
-      writeWorkspace(state.mode, { ...workspace, items });
+      writeWorkspace({ ...workspace, items });
       return publish();
     },
     async connect() {
       await ready();
       requireIdle();
-      if (connection.connected) {
-        if (state.mode !== 'connected') commit({ ...state, mode: 'connected' });
-        return publish();
-      }
+      if (connection.connected) return publish();
       operation = 'connecting';
       try {
-        writeWorkspace('connected', blankWorkspace());
         publish();
-        connection = normalizeConnection(await orion.connect());
-        if (connection.connected && state.mode !== 'connected') commit({ ...state, mode: 'connected' });
+        // A temporarily locked credential store can become readable without a new consent.
+        const observed = !state.awaitingBinding ? await orion.status().catch(() => null) : null;
+        if (observed?.connected) {
+          connection = normalizeConnection(observed);
+          showWorkspace = true;
+        } else {
+          if (!state.awaitingBinding) writeWorkspace(state.workspace, true);
+          const connected = normalizeConnection(await orion.connect());
+          if (connected.connected) {
+            writeWorkspace(blankWorkspace(), false);
+            showWorkspace = true;
+          }
+          connection = connected;
+        }
       } finally {
         operation = null;
         publish();
@@ -376,7 +367,8 @@ function createWorkflow({ load, save, orion, now = () => new Date(), onUpdate = 
       requireIdle();
       operation = 'disconnecting';
       try {
-        writeWorkspace('connected', blankWorkspace());
+        writeWorkspace(blankWorkspace(), true);
+        showWorkspace = false;
         connection = normalizeConnection(await orion.disconnect());
       } finally {
         operation = null;

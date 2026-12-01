@@ -12,15 +12,53 @@ contextBridge.exposeInMainWorld('orion', {
   getState: () => invoke('getState'),
   runNow: () => invoke('runNow'),
   setSchedule: schedule => invoke('setSchedule', schedule),
-  setMode: mode => invoke('setMode', mode),
   connect: () => invoke('connect'),
   disconnect: () => invoke('disconnect'),
   openWorkspace: target => invoke('openWorkspace', target),
   resolveItem: id => invoke('resolveItem', id),
-  onUpdate: callback => {
-    if (typeof callback !== 'function') throw new TypeError('Expected a callback');
-    const listener = (_event, state) => callback(state);
-    ipcRenderer.on('orion:update', listener);
-    return () => ipcRenderer.removeListener('orion:update', listener);
+  pipeline: {
+    snapshot: () => invoke('pipelineSnapshot'),
+    importCsv: () => invoke('pipelineImport'),
+    configure: settings => invoke('pipelineConfigure', settings),
+    run: () => invoke('pipelineRun'),
+    approve: id => invoke('pipelineApprove', id),
+    reject: id => invoke('pipelineReject', id),
+    exportRun: id => invoke('pipelineExport', id),
   },
+  getSystems: () => invoke('getSystems'),
+  sampleSystems: () => invoke('sampleSystems'),
+  setSystemsMonitoring: enabled => invoke('setSystemsMonitoring', enabled),
+  onSystemsUpdate: callback => subscribe('orion:systems-update', callback),
+  listTools: () => invoke('listTools'),
+  runTool: (name, args) => invoke('runTool', { name, args }),
+  internsFirms: () => invoke('internsFirms'),
+  internsState: firmName => invoke('internsState', firmName),
+  internsAdd: payload => invoke('internsAdd', payload),
+  internsLogInterview: payload => invoke('internsLogInterview', payload),
+  internsCheck: payload => invoke('internsCheck', payload),
+  internsHandle: payload => invoke('internsHandle', payload),
+  internsMonitoring: () => invoke('internsMonitoring'),
+  internsSetMonitoring: enabled => invoke('internsSetMonitoring', enabled),
+  onInternsUpdate: callback => subscribe('orion:interns-update', callback),
+  firmFilesState: () => invoke('firmFilesState'),
+  firmFilesCreate: name => invoke('firmFilesCreate', name),
+  firmFilesSelect: id => invoke('firmFilesSelect', id),
+  firmFilesAdd: id => invoke('firmFilesAdd', id),
+  firmFilesExport: options => invoke('firmFilesExport', options),
+  getDirectory: () => invoke('getDirectory'),
+  openDirectoryTool: id => invoke('openDirectoryTool', id),
+  trainingState: () => invoke('trainingState'),
+  trainingImport: () => invoke('trainingImport'),
+  trainingStart: epochs => invoke('trainingStart', epochs),
+  trainingCancel: () => invoke('trainingCancel'),
+  trainingPredict: input => invoke('trainingPredict', input),
+  trainingExport: () => invoke('trainingExport'),
+  onUpdate: callback => subscribe('orion:update', callback),
 });
+
+function subscribe(channel, callback) {
+  if (typeof callback !== 'function') throw new TypeError('Expected a callback');
+  const listener = (_event, state) => callback(state);
+  ipcRenderer.on(channel, listener);
+  return () => ipcRenderer.removeListener(channel, listener);
+}

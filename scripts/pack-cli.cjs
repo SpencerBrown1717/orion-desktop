@@ -11,6 +11,7 @@ const dest = path.join(stage, 'orion-ai');
 const files = [
   'bin/orion',
   'cli/main.cjs',
+  'cli/interns.cjs',
   'desktop/workflow.cjs',
   'desktop/orion.cjs',
   'scripts/install-cli.sh',

@@ -1,7 +1,7 @@
 {
   "name": "orion-ai-desktop",
   "productName": "Orion AI Desktop",
-  "version": "0.1.0",
+  "version": "0.4.0",
   "private": true,
   "description": "Scheduled business reviews and exception triage for Orion AI",
   "author": "Orion AI",
@@ -29,17 +29,16 @@
     "appId": "com.orionaiapp.desktop",
     "artifactName": "Orion-AI-Desktop-${version}-${os}-${arch}.${ext}",
     "asar": true,
-    "files": ["desktop/**/*"],
+    "files": [
+      "desktop/**/*.{cjs,js,css,html}",
+      "desktop/assets/icon-512.png",
+      "desktop/assets/orion-mark.png"
+    ],
     "mac": {
       "category": "public.app-category.business",
       "identity": "-",
       "hardenedRuntime": true,
       "icon": "desktop/assets/icon-512.png"
-    },
-    "linux": {
-      "category": "Office",
-      "maintainer": "Orion AI <57926860+SpencerBrown1717@users.noreply.github.com>",
-      "target": ["AppImage", "deb"]
     },
     "electronFuses": {
       "runAsNode": false,
@@ -48,6 +47,18 @@
       "enableEmbeddedAsarIntegrityValidation": true,
       "onlyLoadAppFromAsar": true,
       "grantFileProtocolExtraPrivileges": false
+    },
+    "linux": {
+      "category": "Office",
+      "maintainer": "Orion AI <57926860+SpencerBrown1717@users.noreply.github.com>",
+      "target": [
+        "AppImage",
+        "deb"
+      ]
+    },
+    "win": {
+      "target": "nsis",
+      "icon": "desktop/assets/icon-512.png"
     }
   }
 }
