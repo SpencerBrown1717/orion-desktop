@@ -326,7 +326,14 @@ if (app.requestSingleInstanceLock()) {
     training?.dispose();
     void localControl?.close();
     interns?.dispose();
-    if (smokeDirectory) fs.rmSync(smokeDirectory, { recursive: true, force: true });
+    if (smokeDirectory) {
+      try {
+        fs.rmSync(smokeDirectory, { recursive: true, force: true });
+      } catch (error) {
+        // A Chromium process may still hold its test profile open on Windows.
+        if (process.platform !== 'win32' || !['EBUSY', 'EPERM'].includes(error.code)) throw error;
+      }
+    }
   });
 
   app.whenReady().then(async () => {

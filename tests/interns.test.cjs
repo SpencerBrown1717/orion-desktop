@@ -14,7 +14,11 @@ const NO_MATCH = { status: 'not_observed', reason: 'no_matching_push' };
 
 function fixture(t) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'orion-interns-'));
-  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  const opened = [];
+  t.after(() => {
+    for (const program of opened) program.dispose();
+    fs.rmSync(directory, { recursive: true, force: true });
+  });
   let now = START;
   let response = () => NO_MATCH;
   const probes = [];
@@ -27,7 +31,7 @@ function fixture(t) {
         return response(request);
       },
     });
-    t.after(() => program.dispose());
+    opened.push(program);
     return program;
   }
   return {
@@ -40,10 +44,10 @@ function fixture(t) {
 function add(service, overrides = {}) {
   const input = {
     firmName: 'Katmai',
-    name: 'Richard Example',
+    name: 'Morgan Example',
     startsAt: START_DAY,
     repository: 'Katmai/Notebook',
-    actor: 'Richard-Example',
+    actor: 'Morgan-Example',
     ...overrides,
   };
   return service.internsAdd(input).interns.find(({ name }) => name === input.name);
@@ -55,7 +59,7 @@ function push(hours, other = {}) {
     eventId: String(hours * 60 + 1),
     observedAt: new Date(START + hours * HOUR).toISOString(),
     repository: 'katmai/notebook',
-    actor: 'richard-example',
+    actor: 'morgan-example',
     head: 'a'.repeat(40),
     ref: 'refs/heads/main',
     ...other,
@@ -75,7 +79,7 @@ test('counts four-per-week interview pace independently for every intern and fir
   assert.throws(() => add(service, { startsAt: '2026-11-31' }), /valid program start date/);
   assert.equal(first.readoutAt, '2026-12-18');
   assert.equal(first.repository, 'katmai/notebook');
-  assert.equal(first.actor, 'richard-example');
+  assert.equal(first.actor, 'morgan-example');
   assert.equal(first.identity, 'awaiting_evidence');
 
   f.at(21 * 24);
@@ -142,7 +146,7 @@ test('requires a verified assigned actor and repo before starting a quiet spell'
   assert.equal(confirmed.snapshot.interns[0].pushStatus, 'on_track');
   assert.deepEqual(f.probes[0], {
     repository: 'katmai/notebook',
-    actor: 'richard-example',
+    actor: 'morgan-example',
     since: new Date(START - 1).toISOString(),
   });
   await assert.rejects(service.internsCheck({ firmName: 'Orion AI', internId: intern.id }), /in this firm/);

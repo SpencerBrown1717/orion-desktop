@@ -1,7 +1,7 @@
 {
   "name": "orion-ai-desktop",
   "productName": "Orion AI Desktop",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "private": true,
   "description": "Scheduled business reviews and exception triage for Orion AI",
   "author": "Orion AI",
