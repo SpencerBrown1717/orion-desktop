@@ -19,11 +19,17 @@ jobs:
       - run: npm ci
       - run: npx electron-builder --win nsis --x64 --publish never
       - name: Upload Windows installer
+        shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release view "$GITHUB_REF_NAME" || gh release create "$GITHUB_REF_NAME" --title "Orion AI Desktop $GITHUB_REF_NAME" --notes "Beta desktop and CLI. Reviews are held for a person. This build does not send, charge, book, or record ARR."
-          gh release upload "$GITHUB_REF_NAME" dist/*.exe --clobber
+          shopt -s nullglob
+          files=(dist/*.exe)
+          if [ "${#files[@]}" -eq 0 ]; then
+            echo "No Windows installer was produced."
+            exit 1
+          fi
+          gh release upload "$GITHUB_REF_NAME" "${files[@]}" --clobber
 
   linux:
     runs-on: ubuntu-22.04
@@ -37,8 +43,14 @@ jobs:
       - run: npm ci
       - run: npx electron-builder --linux AppImage deb --x64 --publish never
       - name: Upload Linux installers
+        shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release view "$GITHUB_REF_NAME" || gh release create "$GITHUB_REF_NAME" --title "Orion AI Desktop $GITHUB_REF_NAME" --notes "Beta desktop and CLI. Reviews are held for a person. This build does not send, charge, book, or record ARR."
-          gh release upload "$GITHUB_REF_NAME" dist/*.AppImage dist/*.deb --clobber
+          shopt -s nullglob
+          files=(dist/*.AppImage dist/*.deb)
+          if [ "${#files[@]}" -eq 0 ]; then
+            echo "No Linux installer was produced."
+            exit 1
+          fi
+          gh release upload "$GITHUB_REF_NAME" "${files[@]}" --clobber

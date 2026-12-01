@@ -36,6 +36,11 @@
       "hardenedRuntime": true,
       "icon": "desktop/assets/icon-512.png"
     },
+    "linux": {
+      "category": "Office",
+      "maintainer": "Orion AI <57926860+SpencerBrown1717@users.noreply.github.com>",
+      "target": ["AppImage", "deb"]
+    },
     "electronFuses": {
       "runAsNode": false,
       "enableNodeOptionsEnvironmentVariable": false,
