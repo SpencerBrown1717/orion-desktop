@@ -26,7 +26,7 @@ for (const file of payload) {
     'Unexpected packaged path: ' + file);
 }
 for (const file of desktopFiles) {
-  assert.ok(extractFile(archive, file).equals(fs.readFileSync(file)), 'Packaged source differs: ' + file);
+  assert.ok(extractFile(archive, file.split('/').join(path.sep)).equals(fs.readFileSync(file)), 'Packaged source differs: ' + file);
 }
 const metadata = JSON.parse(extractFile(archive, 'package.json'));
 assert.equal(metadata.name, 'orion-ai-desktop');
