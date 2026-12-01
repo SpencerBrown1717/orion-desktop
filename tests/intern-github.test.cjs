@@ -139,3 +139,85 @@ test('rejects input outside the GitHub hostname, name and timestamp restrictions
     });
   }
 });
+
+const { observeGithubInterviews, githubSetup } = require('../desktop/extensions/intern-github.cjs');
+
+function issue(number, overrides = {}) {
+  return {
+    number,
+    title: 'Interview ' + number,
+    html_url: `https://github.com/Training-Team/Intern-Workspace/issues/${number}`,
+    user: { login: 'Learner-1' },
+    labels: [{ name: 'Interview log' }],
+    created_at: '2026-11-14T15:00:00Z',
+    ...overrides,
+  };
+}
+
+test('reads interview issues the intern opened with the program label', async () => {
+  let calls = 0;
+  const execFile = (file, args, options, finish) => {
+    calls += 1;
+    assert.match(file, /(?:^|\/)gh(?:\.exe)?$/);
+    assert.equal(args.at(-1),
+      'repos/training-team/intern-workspace/issues?labels=Interview%20log&creator=learner-1&state=all&sort=created&direction=desc&per_page=100');
+    assert.equal(options.env.GH_TOKEN, undefined);
+    finish(null, JSON.stringify([
+      issue(9, { title: '  Founder\nwith  three engineers  ' }),
+      issue(8, { pull_request: { url: 'x' } }),
+      issue(7, { user: { login: 'someone-else' } }),
+      issue(6, { created_at: '2026-11-13T15:00:00Z' }),
+      issue(5, { labels: [{ name: 'bug' }] }),
+      issue(4, { html_url: 'https://github.com/other/repo/issues/4' }),
+      issue(3, { created_at: '2026-11-16T15:00:00Z' }),
+      issue(2, { labels: ['Interview log'] }),
+      null,
+    ]));
+  };
+  const result = await observeGithubInterviews({ ...input, label: 'Interview log' }, { execFile, now });
+  assert.equal(calls, 1);
+  assert.deepEqual(result, {
+    status: 'observed',
+    issues: [
+      { number: 2, title: 'Interview 2', createdAt: '2026-11-14T15:00:00.000Z', url: 'https://github.com/Training-Team/Intern-Workspace/issues/2' },
+      { number: 9, title: 'Founder with three engineers', createdAt: '2026-11-14T15:00:00.000Z', url: 'https://github.com/Training-Team/Intern-Workspace/issues/9' },
+    ],
+  });
+});
+
+test('reports unreadable issue pages and refuses labels that change the query', async () => {
+  const never = () => assert.fail('Invalid input should never reach gh');
+  for (const label of ['', 'bug,interview', 'x'.repeat(51), 'line\nbreak']) {
+    assert.deepEqual(await observeGithubInterviews({ ...input, label }, { execFile: never, now }), { status: 'unreadable', reason: 'invalid_input' });
+  }
+  const failed = (_file, _args, _options, finish) => finish(new Error('private detail'));
+  assert.deepEqual(await observeGithubInterviews({ ...input, label: 'interview' }, { execFile: failed, now }),
+    { status: 'unreadable', reason: 'github_unavailable' });
+  const odd = (_file, _args, _options, finish) => finish(null, '{"message":"Not Found"}');
+  assert.deepEqual(await observeGithubInterviews({ ...input, label: 'interview' }, { execFile: odd, now }),
+    { status: 'unreadable', reason: 'invalid_response' });
+});
+
+test('reports the GitHub CLI sign-in and access to each assigned repository', async () => {
+  const responses = {
+    user: [null, '{"login":"Spencer-B"}'],
+    'repos/team/app': [null, '{"full_name":"Team/App","private":true}'],
+    'repos/team/secret': [Object.assign(new Error('exit 1'), { code: 1 }), '', 'gh: Not Found (HTTP 404)'],
+    'repos/team/flaky': [Object.assign(new Error('exit 1'), { code: 1 }), '', 'connection reset'],
+  };
+  const execFile = (_file, args, _options, finish) => finish(...responses[args.at(-1)]);
+  const ready = await githubSetup({ repositories: ['team/app', 'Team/App', 'team/secret', 'team/flaky', 'bad repo'] }, { execFile });
+  assert.deepEqual(ready, {
+    cli: 'ready',
+    login: 'spencer-b',
+    repositories: [
+      { repository: 'team/app', access: 'ok' },
+      { repository: 'team/secret', access: 'no_access' },
+      { repository: 'team/flaky', access: 'unknown' },
+    ],
+  });
+  const missing = (_file, _args, _options, finish) => finish(Object.assign(new Error('spawn gh ENOENT'), { code: 'ENOENT' }), '', '');
+  assert.deepEqual(await githubSetup({ repositories: ['team/app'] }, { execFile: missing }), { cli: 'missing', repositories: [] });
+  const signedOut = (_file, _args, _options, finish) => finish(Object.assign(new Error('exit 4'), { code: 4 }), '', 'To get started with GitHub CLI, please run:  gh auth login');
+  assert.deepEqual(await githubSetup({ repositories: ['team/app'] }, { execFile: signedOut }), { cli: 'signed_out', repositories: [] });
+});

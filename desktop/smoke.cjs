@@ -69,6 +69,31 @@ async function fixtureGithub({ repository, actor, since }) {
     observedAt: fixtureObservedAt, head: 'a'.repeat(40), ref: 'refs/heads/main' };
 }
 
+async function fixtureInterviews({ actor }) {
+  return { status: 'observed', issues: actor === 'fixture-intern' ? [{
+    number: 7, title: 'Fixture founder interview', createdAt: new Date(fixtureNow() - 2 * 3_600_000).toISOString(),
+    url: 'https://github.com/orion-fixture/demo/issues/7',
+  }] : [] };
+}
+
+async function fixtureSetup({ repositories }) {
+  return { cli: 'ready', login: 'fixture-owner', repositories: repositories.map(repository => ({ repository, access: 'ok' })) };
+}
+
+function fixtureSafeStorage() {
+  return {
+    isAsyncEncryptionAvailable: async () => true,
+    encryptStringAsync: async text => Buffer.from('fixture:' + Buffer.from(text).toString('base64')),
+    decryptStringAsync: async bytes => ({ result: Buffer.from(bytes.toString().slice(8), 'base64').toString(), shouldReEncrypt: false }),
+  };
+}
+
+const fixturePosts = [];
+async function fixturePost(kind, _url, body) {
+  fixturePosts.push({ kind, body });
+  return { status: 'sent' };
+}
+
 function localCall(socketPath, method, params) {
   return new Promise((resolve, reject) => {
     const socket = net.createConnection({ path: socketPath });
@@ -90,7 +115,7 @@ function localCall(socketPath, method, params) {
   });
 }
 
-async function verify(window, enableTools, socketPath) {
+async function verify(window, enableTools, socketPath, { internsTick = async () => {} } = {}) {
   const contents = window.webContents;
   const evaluate = script => contents.executeJavaScript(script, true);
   const click = selector => evaluate(`document.querySelector(${JSON.stringify(selector)}).click()`);
@@ -224,22 +249,26 @@ async function verify(window, enableTools, socketPath) {
   assert.equal(firms.firms.length, 2);
   await capture('firm-files');
 
-  if (socketPath) {
+  {
     const firmName = 'First fixture firm';
-    const startsAt = new Date(Date.now() - DAY).toISOString().slice(0, 10);
-    const roster = await localCall(socketPath, 'internsAdd', {
+    const call = (method, payload) => evaluate(`orion.${method}(${JSON.stringify(payload)})`);
+    const startDay = new Date(Date.now() - DAY);
+    const startsAt = [startDay.getFullYear(), startDay.getMonth() + 1, startDay.getDate()]
+      .map((value, index) => String(value).padStart(index ? 2 : 4, '0')).join('-');
+    // Fixture time moves forward to fixed local hours so quiet hours never hold a nudge.
+    const advanceTo = (days, hour) => {
+      const today = new Date();
+      internClockOffset = new Date(today.getFullYear(), today.getMonth(), today.getDate() + days, hour).getTime() - Date.now();
+    };
+    const roster = await call('internsAdd', {
       firmName, startsAt, name: 'Fixture Intern', repository: 'orion-fixture/demo', actor: 'fixture-intern',
+      email: 'intern@example.com', discordId: '123456789012345678',
     });
     const internId = roster.interns[0].id;
-    await localCall(socketPath, 'internsLogInterview', {
-      firmName, internId, occurredAt: startsAt, outcome: 'Test buyer', notes: 'Synthetic evidence',
-    });
-    const observed = await localCall(socketPath, 'internsCheck', { firmName, internId });
-    assert.equal(observed.status, 'observed');
-    internClockOffset += 4 * DAY;
-    await localCall(socketPath, 'internsCheck', { firmName, internId });
-    const checked = await localCall(socketPath, 'internsState', { firmName });
-    assert.equal(checked.reminders.length, 1);
+    assert.equal((await call('internsMonitoring')).enabled, true, 'adding an intern starts the program');
+    await call('internsLogInterview', { firmName, internId, occurredAt: startsAt, outcome: 'Test buyer', notes: 'Synthetic evidence', ask: 'trial' });
+    await call('internsSaveSettings', { firmName, managerName: 'Fixture Owner', managerDiscordId: '223456789012345678', managerEmail: 'owner@example.com' });
+
     await click('[data-view="interns"]');
     await waitFor('!document.querySelector("#interns-firm").disabled', 'Interns firm selection');
     await evaluate(`
@@ -247,12 +276,91 @@ async function verify(window, enableTools, socketPath) {
       picker.selectedIndex = [...picker.options].findIndex(option => option.textContent === 'First fixture firm');
       picker.dispatchEvent(new Event('change', { bubbles: true }));
     `);
-    await waitFor('document.querySelector("#interns-count-total").textContent.includes("1 / 12")', 'interview logged through CLI visible in desktop');
-    assert.match(await evaluate('document.querySelector("#interns-profile-title").textContent'), /Fixture Intern/);
-    await capture('interns');
-    await localCall(socketPath, 'internsHandle', { firmName, reminderId: checked.reminders[0].id });
-  }
+    await waitFor('document.querySelector("#interns-profile-title").textContent.includes("Fixture Intern")', 'intern profile');
+    await evaluate(`
+      document.querySelector('#interns-discord-url').value = ${JSON.stringify('https://discord.com/api/webhooks/123456789012345678/' + 'f'.repeat(68))};
+      document.querySelector('#interns-discord-form').requestSubmit();
+    `);
+    await waitFor('document.querySelector("#interns-discord-status").textContent.includes("Connected")', 'Discord connected');
+    await waitFor('!document.querySelector("#interns-channel-test").disabled', 'test message control');
+    await click('#interns-channel-test');
+    await waitFor('document.querySelector("#interns-notice").textContent.includes("Test message posted to Discord")', 'test message');
+    assert.ok(fixturePosts.some(post => /Orion is connected/.test(post.body.content)));
 
+    await click('#interns-github-check');
+    await waitFor('document.querySelector("#interns-count-total").textContent.includes("2 / 12")', 'GitHub interview import');
+    assert.match(await evaluate('document.querySelector("#interns-interviews").textContent'), /GitHub issue #7/);
+    await internsTick();
+    const welcome = fixturePosts.find(post => /welcome to the First fixture firm internship/.test(post.body.content));
+    assert.match(welcome.body.content, /^Hi <@123456789012345678>/);
+
+    advanceTo(4, 12);
+    await call('internsCheck', { firmName, internId });
+    await internsTick();
+    assert.ok(fixturePosts.some(post => /friendly nudge from Orion/.test(post.body.content)), 'the 72-hour nudge posts');
+    advanceTo(8, 12);
+    await call('internsCheck', { firmName, internId });
+    await internsTick();
+    const escalation = fixturePosts.find(post => /looping in/.test(post.body.content));
+    assert.deepEqual(escalation.body.allowed_mentions.users, ['123456789012345678', '223456789012345678']);
+    const needs = await call('internsNeeds');
+    assert.equal(needs.items[0].kind, 'escalation');
+    await waitFor('document.querySelector("#interns-needs").textContent.includes("Check in with Fixture Intern")', 'Needs you');
+    await waitFor('document.querySelector("#interns-messages").textContent.includes("7-day check-in")', 'message log');
+    assert.equal(await evaluate('document.querySelector("#interns-badge").textContent'), String(needs.total));
+    await evaluate('document.querySelector("#view-interns").scrollIntoView()');
+    await capture('interns');
+    await evaluate('document.querySelector("#interns-onboarding-panel").scrollIntoView()');
+    await capture('interns-detail');
+    window.setSize(390, 760);
+    await delay(200);
+    assert.equal(await evaluate('document.documentElement.scrollWidth > innerWidth'), false, 'interns overflows at 390px');
+    await evaluate('document.querySelector("#interns-needs-panel").scrollIntoView()');
+    await capture('interns-390');
+    window.setSize(1440, 900);
+    await delay(200);
+
+    await click('#interns-edit-toggle');
+    await waitFor('!document.querySelector("#interns-edit").hidden', 'edit form');
+    await evaluate(`
+      document.querySelector('#interns-edit-slack').value = 'U0FIXTURE1';
+      document.querySelector('#interns-edit').requestSubmit();
+    `);
+    await waitFor('document.querySelector("#interns-notice").textContent.includes("Intern saved")', 'intern edit');
+    assert.equal((await call('internsState', firmName)).interns[0].slackId, 'U0FIXTURE1');
+    await click('#interns-recap-copy');
+    await waitFor('document.querySelector("#interns-notice").textContent.includes("Recap copied")', 'recap copy');
+    await evaluate(`
+      [...document.querySelectorAll('#interns-needs button')].find(button => button.textContent === 'Mark handled').click();
+    `);
+    await waitFor('!document.querySelector("#interns-needs").textContent.includes("Check in with Fixture Intern")', 'escalation handled');
+    await evaluate(`
+      [...document.querySelectorAll('#interns-needs button')].find(button => button.textContent === 'Dismiss').click();
+    `);
+    await waitFor('!document.querySelector("#interns-needs").textContent.includes("Finish onboarding")', 'onboarding dismissed');
+    await click('#interns-monitor');
+    await waitFor('document.querySelector("#interns-status-title").textContent === "Paused"', 'program paused');
+    assert.equal((await call('internsMonitoring')).pausedByUser, true);
+    await click('#interns-monitor');
+    await waitFor('document.querySelector("#interns-status-title").textContent === "Orion is running the program"', 'program resumed');
+    await evaluate(`
+      const cc = document.querySelector('#interns-cc');
+      cc.value = 'hr@example.com, chunk@example.com';
+      cc.dispatchEvent(new Event('input', { bubbles: true }));
+      document.querySelector('#interns-settings').requestSubmit();
+    `);
+    await waitFor('document.querySelector("#interns-notice").textContent.includes("Program settings saved")', 'settings saved');
+    assert.deepEqual((await call('internsState', firmName)).settings.ccEmails, ['hr@example.com', 'chunk@example.com']);
+    await evaluate('document.querySelector("#interns-settings-panel").scrollIntoView()');
+    await capture('interns-settings');
+    if (socketPath) {
+      const recap = await localCall(socketPath, 'internsRecap', { firmName, internId });
+      assert.match(recap.markdown, /^# Fixture Intern: internship recap/);
+      assert.match(recap.markdown, /Asks made: 1/);
+    }
+    await click('[data-view="overview"]');
+    await waitFor('/^\\d+$/.test(document.querySelector("#overview-interns-count").textContent)', 'Overview interns count');
+  }
 
   window.setSize(390, 760);
   await delay(200);
@@ -283,4 +391,7 @@ async function verify(window, enableTools, socketPath) {
   await capture('tools');
   console.log('Orion desktop smoke passed.');
 }
-module.exports = { verify, fixtureClient, fixtureGithub, fixtureNow, fixtureDialogs };
+module.exports = {
+  verify, fixtureClient, fixtureGithub, fixtureNow, fixtureDialogs,
+  fixtureInterviews, fixtureSetup, fixtureSafeStorage, fixturePost, fixturePosts,
+};

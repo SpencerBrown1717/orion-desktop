@@ -105,4 +105,60 @@ function openStorage(directory, safeStorage, { platform = process.platform } = {
   };
 }
 
-module.exports = { openStorage, replaceFile };
+/**
+ * A small JSON secret kept in its own file and encrypted with the OS
+ * credential store, with the same Linux provider rule as the workspace sign-in.
+ */
+function openSecretFile(filename, safeStorage, { platform = process.platform } = {}) {
+  function unavailable() {
+    const error = new Error('The OS credential store is unavailable.');
+    error.publicMessage = platform === 'linux'
+      ? 'Unlock your Linux keyring so Orion can use its credential store, then try again.'
+      : 'Unlock your system credential store, then try again.';
+    return error;
+  }
+
+  function requireNativeCiphertext(bytes) {
+    if (platform !== 'linux') return;
+    const provider = Buffer.isBuffer(bytes) && bytes.length > 3 && bytes.toString('ascii', 0, 3);
+    if (provider !== 'v11' && provider !== 'v12') throw unavailable();
+  }
+
+  async function encrypt(text) {
+    if (!await safeStorage.isAsyncEncryptionAvailable()) throw unavailable();
+    let encrypted;
+    try {
+      encrypted = await safeStorage.encryptStringAsync(text);
+    } catch {
+      throw unavailable();
+    }
+    requireNativeCiphertext(encrypted);
+    return encrypted;
+  }
+
+  return {
+    async read() {
+      const bytes = readOptional(filename);
+      if (bytes === null) return null;
+      requireNativeCiphertext(bytes);
+      if (!await safeStorage.isAsyncEncryptionAvailable()) throw unavailable();
+      let decoded;
+      try {
+        decoded = await safeStorage.decryptStringAsync(bytes);
+      } catch {
+        throw unavailable();
+      }
+      const value = JSON.parse(decoded.result);
+      if (decoded.shouldReEncrypt) {
+        const replacement = await encrypt(decoded.result);
+        if (readOptional(filename)?.equals(bytes)) replaceFile(filename, replacement);
+      }
+      return value;
+    },
+    async write(value) {
+      replaceFile(filename, await encrypt(JSON.stringify(value)));
+    },
+  };
+}
+
+module.exports = { openStorage, openSecretFile, replaceFile };

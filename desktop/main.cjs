@@ -1,7 +1,7 @@
 'use strict';
 
 const {
-  app, BrowserWindow, Notification, dialog, ipcMain, nativeTheme, powerMonitor, protocol,
+  app, BrowserWindow, Notification, clipboard, dialog, ipcMain, nativeTheme, powerMonitor, protocol,
   safeStorage, session, shell,
 } = require('electron');
 const fs = require('node:fs');
@@ -9,7 +9,8 @@ const os = require('node:os');
 const path = require('node:path');
 const { startLocalControl } = require('./local-control.cjs');
 const { createInternRuntime } = require('./extensions/intern-runtime.cjs');
-const { observeGithubPush } = require('./extensions/intern-github.cjs');
+const { observeGithubPush, observeGithubInterviews, githubSetup } = require('./extensions/intern-github.cjs');
+const { createChannelStore, postWebhook } = require('./extensions/intern-channels.cjs');
 const { openStorage, replaceFile } = require('./storage.cjs');
 const { createOrionClient } = require('./orion.cjs');
 const { createToolbox } = require('./toolbox.cjs');
@@ -195,6 +196,77 @@ async function confirmTool(tool, args, { signal } = {}) {
   return confirmation.response === 1;
 }
 
+function publicError(message) {
+  return Object.assign(new Error(message), { publicMessage: message });
+}
+
+function mailtoUrl({ to, cc, subject, body }) {
+  const address = value => encodeURIComponent(value).replace(/%40/g, '@');
+  const query = [
+    ...(cc.length ? ['cc=' + cc.map(address).join(',')] : []),
+    'subject=' + encodeURIComponent(subject),
+    'body=' + encodeURIComponent(body.replace(/\r?\n/g, '\r\n')),
+  ];
+  return 'mailto:' + address(to) + '?' + query.join('&');
+}
+
+async function openEmailDraft(input) {
+  const draft = interns.emailDraft(input);
+  if (!smoke) await shell.openExternal(mailtoUrl(draft));
+  return { opened: !smoke, to: draft.to, cc: draft.cc, subject: draft.subject };
+}
+
+async function openIssue(input) {
+  const state = interns.handlers.internsState(input?.firmName);
+  const interview = state.interns.find(({ id }) => id === input?.internId)?.interviews
+    .find(({ id }) => id === input?.interviewId);
+  const url = interview?.url;
+  if (typeof url !== 'string' || !/^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/issues\/\d+$/.test(url)) {
+    throw publicError('This interview has no GitHub issue to open.');
+  }
+  if (!smoke) await shell.openExternal(url);
+  return { opened: !smoke };
+}
+
+function copyRecap(input) {
+  const { markdown } = interns.recap(input);
+  if (!smoke) clipboard.writeText(markdown);
+  return { copied: true, characters: markdown.length };
+}
+
+async function saveRecap(input) {
+  const { fileName, markdown } = interns.recap(input);
+  if (smoke) return { saved: false, fileName };
+  const result = await dialog.showSaveDialog(await showWindow(), {
+    title: 'Save internship recap',
+    defaultPath: path.join(app.getPath('documents'), fileName),
+    filters: [{ name: 'Markdown', extensions: ['md'] }],
+  });
+  if (result.canceled || !result.filePath) return { saved: false };
+  fs.writeFileSync(result.filePath, markdown, { mode: 0o600 });
+  return { saved: true, fileName: path.basename(result.filePath) };
+}
+
+function loginItemState() {
+  if (process.platform === 'linux' || smoke) return { supported: process.platform !== 'linux', enabled: false };
+  const settings = app.getLoginItemSettings();
+  return { supported: true, enabled: settings.openAtLogin === true, status: settings.status ?? null };
+}
+
+function setLoginItem(enabled) {
+  if (typeof enabled !== 'boolean') throw publicError('Choose whether Orion opens at login.');
+  if (process.platform === 'linux') throw publicError('Open at login is available on macOS and Windows.');
+  if (smoke) return { supported: true, enabled };
+  app.setLoginItemSettings({ openAtLogin: enabled, ...(process.platform === 'win32' ? { args: ['--hidden'] } : {}) });
+  return loginItemState();
+}
+
+function openedAtLogin() {
+  if (smoke) return false;
+  if (process.platform === 'darwin') return app.getLoginItemSettings().wasOpenedAtLogin === true;
+  return process.argv.includes('--hidden');
+}
+
 function controlHandlers() {
   function withFirm(params) {
     const available = interns.handlers.internsFirms();
@@ -204,13 +276,25 @@ function controlHandlers() {
     }
     return { ...params, firmName };
   }
+  const scoped = name => params => interns.handlers[name](withFirm(params));
   return {
     internsFirms: () => interns.handlers.internsFirms(),
     internsState: params => interns.handlers.internsState(withFirm(params).firmName),
-    internsAdd: params => interns.handlers.internsAdd(withFirm(params)),
-    internsLogInterview: params => interns.handlers.internsLogInterview(withFirm(params)),
-    internsCheck: params => interns.handlers.internsCheck(withFirm(params)),
-    internsHandle: params => interns.handlers.internsHandle(withFirm(params)),
+    internsCreateFirm: params => {
+      if (!params.firmName) throw publicError('Specify --firm NAME.');
+      return interns.handlers.internsCreateFirm(params);
+    },
+    ...Object.fromEntries([
+      'internsAdd', 'internsEdit', 'internsEnd', 'internsRemove', 'internsOnboard', 'internsLogInterview',
+      'internsUpdateInterview', 'internsRemoveInterview', 'internsCheck', 'internsHandle', 'internsSaveSettings',
+      'internsDismiss', 'internsSetChannel', 'internsTestChannel',
+    ].map(name => [name, scoped(name)])),
+    internsChannels: params => interns.handlers.internsChannels(withFirm(params).firmName),
+    internsNeeds: () => interns.handlers.internsNeeds(),
+    internsSummary: () => interns.handlers.internsSummary(),
+    internsGithubSetup: () => interns.handlers.internsGithubSetup(),
+    internsRecap: params => interns.recap(withFirm(params)),
+    internsEmailDraft: params => interns.emailDraft(withFirm(params)),
     internsMonitoring: () => interns.handlers.internsMonitoring(),
     internsSetMonitoring: ({ enabled }) => interns.handlers.internsSetMonitoring(enabled),
     async status() {
@@ -253,6 +337,12 @@ function registerHandlers(storage) {
     ...pipeline.handlers,
     ...firmFiles.handlers,
     ...interns.handlers,
+    internsOpenEmail: openEmailDraft,
+    internsOpenIssue: openIssue,
+    internsCopyRecap: copyRecap,
+    internsSaveRecap: saveRecap,
+    internsLoginItem: loginItemState,
+    internsSetLoginItem: setLoginItem,
     getSystems: systems.getState,
     sampleSystems: systems.sampleNow,
     setSystemsMonitoring: systems.setMonitoring,
@@ -277,6 +367,12 @@ function registerHandlers(storage) {
     ...pipeline.errors,
     ...firmFiles.errors,
     ...interns.errors,
+    internsOpenEmail: 'The email draft could not be opened.',
+    internsOpenIssue: 'The GitHub issue could not be opened.',
+    internsCopyRecap: 'The recap could not be copied.',
+    internsSaveRecap: 'The recap could not be saved.',
+    internsLoginItem: 'The login setting is unavailable.',
+    internsSetLoginItem: 'The login setting could not be saved.',
     getSystems: 'System snapshots are unavailable.',
     sampleSystems: 'The system snapshot could not be recorded.',
     setSystemsMonitoring: 'The monitoring policy could not be saved.',
@@ -365,18 +461,25 @@ if (app.requestSingleInstanceLock()) {
       currentState: () => workflow.getState(),
       confirm: verification ? async () => true : confirmTool,
     });
+    const internDirectory = path.join(directory, 'interns');
+    fs.mkdirSync(internDirectory, { recursive: true, mode: 0o700 });
     interns = createInternRuntime({
-      directory: path.join(directory, 'interns'),
+      directory: internDirectory,
       localFirms: firmFiles.handlers.firmFilesState,
       observeGithubPush: smoke ? verification.fixtureGithub : observeGithubPush,
+      observeGithubInterviews: smoke ? verification.fixtureInterviews : observeGithubInterviews,
+      githubSetup: smoke ? verification.fixtureSetup : githubSetup,
+      channelStore: createChannelStore({
+        filename: path.join(internDirectory, 'channels.credential'),
+        safeStorage: smoke ? verification.fixtureSafeStorage() : safeStorage,
+        platform: smoke ? 'verification' : process.platform,
+      }),
+      postWebhook: smoke ? verification.fixturePost : postWebhook,
       now: smoke ? verification.fixtureNow : Date.now,
       onUpdate: () => window?.webContents.send('orion:interns-update'),
-      notify(count) {
+      notify({ title, body }) {
         if (smoke || !Notification.isSupported()) return;
-        const notification = new Notification({
-          title: 'Orion Interns',
-          body: count === 1 ? 'One code activity reminder is ready.' : count + ' code activity reminders are ready.',
-        });
+        const notification = new Notification({ title, body });
         notification.on('click', () => { void showWindow(); });
         notification.show();
       },
@@ -392,12 +495,14 @@ if (app.requestSingleInstanceLock()) {
         console.error('Orion AI could not start local CLI control.');
       }
     }
-    const ready = await showWindow();
     if (smoke) {
-      await verification.verify(ready, () => workflow.connect(), localControl?.socketPath);
+      const ready = await showWindow();
+      await verification.verify(ready, () => workflow.connect(), localControl?.socketPath, { internsTick: () => interns.tick() });
       app.quit();
       return;
     }
+    // Opened at login, Orion runs the intern program in the background until the manager opens it.
+    if (!openedAtLogin()) await showWindow();
     timer = setInterval(tick, 30_000);
     powerMonitor.on('resume', tick);
     tick();

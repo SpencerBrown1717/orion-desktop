@@ -35,7 +35,7 @@
         <button type="button" data-view="history"><i class="icon icon-history" aria-hidden="true"></i>Run history</button>
         <button type="button" data-view="directory"><i class="icon icon-overview" aria-hidden="true"></i>Workflows</button>
         <button type="button" data-view="tools"><i class="icon icon-tools" aria-hidden="true"></i>Connected tools</button>
-        <button type="button" data-view="interns"><i class="icon icon-queue" aria-hidden="true"></i>Interns</button>
+        <button type="button" data-view="interns"><i class="icon icon-interns" aria-hidden="true"></i>Interns<span id="interns-badge" class="nav-count" hidden></span></button>
         <button type="button" data-view="firms"><i class="icon icon-accounting" aria-hidden="true"></i>Firm files</button>
         <button type="button" data-view="pipeline"><i class="icon icon-sales" aria-hidden="true"></i>Pipeline CSV</button>
         <button type="button" data-view="systems"><i class="icon icon-accounting" aria-hidden="true"></i>Systems</button>
@@ -80,7 +80,7 @@
             </dl>
           </section>
 
-          <div class="summary-grid" aria-label="Latest review counts">
+          <div class="summary-grid summary-grid-four" aria-label="Latest review counts">
             <button type="button" class="summary-card" data-category="sales">
               <span class="category-icon sales-icon" aria-hidden="true"><i class="icon icon-sales"></i></span>
               <span class="summary-title">Sales follow-ups</span>
@@ -98,6 +98,12 @@
               <span class="summary-title">Approvals</span>
               <strong data-count="approvals">—</strong>
               <span class="summary-link">Review approvals<span aria-hidden="true"> →</span></span>
+            </button>
+            <button type="button" class="summary-card" id="overview-interns">
+              <span class="category-icon interns-icon" aria-hidden="true"><i class="icon icon-interns"></i></span>
+              <span class="summary-title">Interns need you</span>
+              <strong id="overview-interns-count">—</strong>
+              <span class="summary-link">Review interns<span aria-hidden="true"> →</span></span>
             </button>
           </div>
 
@@ -492,91 +498,177 @@
         <section id="view-interns" aria-labelledby="interns-title" hidden>
           <div class="page-title">
             <h1 id="interns-title">Interns</h1>
-            <p>Track customer discovery, GitHub pushes, and local reminders for each firm.</p>
-          </div>
-          <div class="panel settings-panel">
-            <p class="record-detail">This roster is stored on this Mac. The hosted program supports private intern links and email reminders.</p>
-            <button type="button" class="text-button" id="interns-open-web">Open hosted intern program ↗</button>
+            <p>Orion runs each intern program. It checks GitHub, posts nudges in your team chat, and brings you only what needs you.</p>
           </div>
           <div id="interns-notice" class="notice" role="status" hidden></div>
+
+          <section class="panel interns-status" id="interns-status" aria-labelledby="interns-status-title" data-tone="waiting">
+            <div class="interns-status-line">
+              <i class="dot" aria-hidden="true"></i>
+              <div class="interns-status-copy">
+                <h2 id="interns-status-title">Starting the program</h2>
+                <p id="interns-monitor-status" class="record-detail">Loading program status…</p>
+              </div>
+              <button type="button" id="interns-monitor" class="button button-secondary" disabled>Pause</button>
+            </div>
+            <div class="interns-status-line interns-status-setup">
+              <p id="interns-github-setup" class="hint">GitHub setup not checked yet.</p>
+              <button type="button" id="interns-github-refresh" class="text-button">Check GitHub setup</button>
+            </div>
+            <label class="checkbox-label hint" id="interns-login-field" hidden><input type="checkbox" id="interns-login">Open Orion at login so the program keeps running after a restart</label>
+          </section>
+
+          <section class="panel interns-needs" id="interns-needs-panel" aria-labelledby="interns-needs-title">
+            <div class="panel-heading">
+              <h2 id="interns-needs-title">Needs you</h2>
+              <span id="interns-needs-count" class="record-status" hidden></span>
+            </div>
+            <p id="interns-needs-empty" class="empty">Nothing needs you right now.</p>
+            <ul id="interns-needs" class="records" aria-label="Items that need you" hidden></ul>
+          </section>
+
+          <div class="interns-firm-bar">
+            <label class="interns-field" for="interns-firm">Firm</label>
+            <select id="interns-firm" disabled><option value="">Loading firms…</option></select>
+            <details class="interns-new-firm" id="interns-new-firm-details">
+              <summary>Add a firm</summary>
+              <form id="interns-new-firm" class="interns-inline-form">
+                <label class="visually-hidden" for="interns-new-firm-name">Firm name</label>
+                <input id="interns-new-firm-name" type="text" required maxlength="100" placeholder="Firm name">
+                <button type="submit" class="button button-secondary">Add firm</button>
+              </form>
+            </details>
+          </div>
+
           <div class="interns-layout">
             <section class="panel interns-roster" aria-labelledby="interns-roster-title">
               <div class="panel-heading"><h2 id="interns-roster-title">Roster</h2></div>
-              <label class="interns-field">Local firm
-                <select id="interns-firm" disabled><option value="">Loading firms…</option></select>
-              </label>
               <div id="interns-no-firms" class="empty" hidden>
-                <p>Add a local firm to start its roster.</p>
-                <button type="button" class="text-button" data-view="firms">Open Firm files</button>
+                <p>Add a firm to start its intern program.</p>
               </div>
-              <label class="interns-field" id="interns-person-field" hidden>Intern
-                <select id="interns-person" disabled></select>
-              </label>
-              <form id="interns-add" class="interns-form" hidden>
-                <h3>Add intern</h3>
-                <label class="interns-field">Name
-                  <input id="interns-add-name" type="text" required maxlength="100">
-                </label>
-                <label class="interns-field">GitHub repository
-                  <input id="interns-add-repo" type="text" placeholder="owner/repository" required maxlength="140" autocapitalize="off" spellcheck="false">
-                </label>
-                <label class="interns-field">GitHub username
-                  <input id="interns-add-login" type="text" required maxlength="39" autocapitalize="off" spellcheck="false">
-                </label>
-                <label class="interns-field" id="interns-add-start-field">Program start
-                  <input id="interns-add-start" type="date" required>
-                </label>
-                <button type="submit" class="button button-secondary" id="interns-add-submit">Add intern</button>
-              </form>
+              <p id="interns-roster-empty" class="empty" hidden>No interns yet. Add the first one below.</p>
+              <ul id="interns-roster" class="interns-people" aria-label="Interns in this firm" hidden></ul>
+              <details id="interns-add-details" class="interns-add-details">
+                <summary>Add intern</summary>
+                <form id="interns-add" class="interns-form">
+                  <label class="interns-field">Name
+                    <input id="interns-add-name" type="text" required maxlength="120" autocomplete="off">
+                  </label>
+                  <label class="interns-field">Program start
+                    <input id="interns-add-start" type="date" required>
+                  </label>
+                  <label class="interns-field">GitHub repository
+                    <input id="interns-add-repo" type="text" placeholder="owner/repository" required maxlength="140" autocapitalize="off" spellcheck="false">
+                  </label>
+                  <label class="interns-field">GitHub username
+                    <input id="interns-add-login" type="text" required maxlength="39" autocapitalize="off" spellcheck="false">
+                  </label>
+                  <label class="interns-field">Email <span class="interns-optional">optional</span>
+                    <input id="interns-add-email" type="email" maxlength="254" autocapitalize="off" spellcheck="false">
+                  </label>
+                  <label class="interns-field">Discord user ID <span class="interns-optional">optional</span>
+                    <input id="interns-add-discord" type="text" inputmode="numeric" maxlength="25" autocapitalize="off" spellcheck="false">
+                  </label>
+                  <label class="interns-field">Slack member ID <span class="interns-optional">optional</span>
+                    <input id="interns-add-slack" type="text" maxlength="21" autocapitalize="characters" spellcheck="false">
+                  </label>
+                  <p class="hint">The program runs three weeks with a five-minute readout on the last weekday.</p>
+                  <button type="submit" class="button button-primary" id="interns-add-submit">Add intern</button>
+                </form>
+              </details>
             </section>
+
             <div class="interns-program">
-              <section class="panel" id="interns-monitor-panel" aria-labelledby="interns-monitor-title" hidden>
-                <div class="panel-heading">
-                  <h2 id="interns-monitor-title">Scheduled checks</h2>
-                  <button type="button" id="interns-monitor" class="button button-secondary">Enable checks</button>
-                </div>
-                <p id="interns-monitor-status" class="record-detail"></p>
-              </section>
               <section class="panel" id="interns-empty" aria-labelledby="interns-empty-title">
                 <div class="panel-heading"><h2 id="interns-empty-title">Intern program</h2></div>
-                <p id="interns-empty-copy" class="empty">Choose a firm to view its intern program.</p>
+                <p id="interns-empty-copy" class="empty">Choose a firm to see its interns.</p>
               </section>
+
               <section class="panel" id="interns-profile" aria-labelledby="interns-profile-title" hidden>
-                <div class="panel-heading">
-                  <h2 id="interns-profile-title"></h2>
-                  <span id="interns-profile-start" class="record-detail"></span>
+                <div class="interns-profile-head">
+                  <div>
+                    <h2 id="interns-profile-title"></h2>
+                    <p id="interns-profile-meta" class="record-detail"></p>
+                  </div>
+                  <div class="interns-profile-actions">
+                    <button type="button" id="interns-edit-toggle" class="button button-secondary">Edit</button>
+                    <button type="button" id="interns-end" class="button button-secondary">End program</button>
+                    <button type="button" id="interns-remove" class="button button-secondary interns-danger">Remove</button>
+                  </div>
                 </div>
-                <p class="hint">I-Corps-style goal of 12 interviews in three weeks, four per week.</p>
+                <div id="interns-profile-chips" class="interns-chips"></div>
                 <dl class="interns-progress" aria-label="Interview progress">
-                  <div><dt>Overall</dt><dd id="interns-count-total">0 / 12</dd></div>
+                  <div><dt>Interviews</dt><dd id="interns-count-total">0 / 12</dd></div>
                   <div><dt>Week 1</dt><dd id="interns-count-week-1">0 / 4</dd></div>
                   <div><dt>Week 2</dt><dd id="interns-count-week-2">0 / 4</dd></div>
                   <div><dt>Week 3</dt><dd id="interns-count-week-3">0 / 4</dd></div>
+                  <div><dt>Asks</dt><dd id="interns-count-asks">0</dd></div>
                 </dl>
                 <div class="interns-github">
                   <div>
-                    <h3>GitHub activity</h3>
+                    <h3>GitHub</h3>
                     <p id="interns-github-assignment" class="record-detail"></p>
                     <p id="interns-github-push" class="record-detail"></p>
                     <p id="interns-github-detail" class="hint"></p>
                   </div>
-                  <button type="button" id="interns-github-check" class="button button-secondary">Check GitHub</button>
+                  <button type="button" id="interns-github-check" class="button button-secondary">Check now</button>
                 </div>
+                <form id="interns-edit" class="interns-form interns-edit" hidden>
+                  <h3>Edit intern</h3>
+                  <div class="interns-form-grid">
+                    <label class="interns-field">Name<input id="interns-edit-name" type="text" required maxlength="120"></label>
+                    <label class="interns-field">Program start<input id="interns-edit-start" type="date" required></label>
+                    <label class="interns-field">GitHub repository<input id="interns-edit-repo" type="text" required maxlength="140" autocapitalize="off" spellcheck="false"></label>
+                    <label class="interns-field">GitHub username<input id="interns-edit-login" type="text" required maxlength="39" autocapitalize="off" spellcheck="false"></label>
+                    <label class="interns-field">Email<input id="interns-edit-email" type="email" maxlength="254" autocapitalize="off" spellcheck="false"></label>
+                    <label class="interns-field">Discord user ID<input id="interns-edit-discord" type="text" inputmode="numeric" maxlength="25" spellcheck="false"></label>
+                    <label class="interns-field">Slack member ID<input id="interns-edit-slack" type="text" maxlength="21" spellcheck="false"></label>
+                  </div>
+                  <p class="hint">Changing the repository, GitHub username or start date starts a fresh push record for the new assignment.</p>
+                  <div class="schedule-controls">
+                    <button type="submit" class="button button-primary">Save intern</button>
+                    <button type="button" id="interns-edit-cancel" class="button button-secondary">Cancel</button>
+                  </div>
+                </form>
               </section>
-              <section class="panel" id="interns-reminders-panel" aria-labelledby="interns-reminders-title" hidden>
-                <div class="panel-heading"><h2 id="interns-reminders-title">Reminders</h2></div>
-                <p id="interns-reminders-empty" class="empty">No reminders recorded yet.</p>
-                <ul id="interns-reminders" class="records" aria-label="Local reminders" hidden></ul>
+
+              <section class="panel" id="interns-onboarding-panel" aria-labelledby="interns-onboarding-title" hidden>
+                <div class="panel-heading"><h2 id="interns-onboarding-title">Onboarding</h2></div>
+                <ul id="interns-onboarding" class="interns-checklist" aria-label="Onboarding steps"></ul>
               </section>
+
+              <section class="panel" id="interns-messages-panel" aria-labelledby="interns-messages-title" hidden>
+                <div class="panel-heading"><h2 id="interns-messages-title">Nudges and messages</h2></div>
+                <p id="interns-messages-empty" class="empty">Orion hasn't needed to message this intern yet.</p>
+                <ul id="interns-messages" class="records" aria-label="Nudges and messages" hidden></ul>
+              </section>
+
               <section class="panel" id="interns-discovery" aria-labelledby="interns-discovery-title" hidden>
                 <div class="panel-heading"><h2 id="interns-discovery-title">Customer discovery</h2></div>
+                <p id="interns-discovery-hint" class="hint"></p>
                 <form id="interns-interview" class="interns-form">
-                  <label class="interns-field">Interview date
-                    <input id="interns-interview-date" type="date" required>
-                  </label>
-                  <label class="interns-field">Outcome
-                    <input id="interns-interview-outcome" type="text" required maxlength="150">
-                  </label>
+                  <div class="interns-form-grid">
+                    <label class="interns-field">Interview date<input id="interns-interview-date" type="date" required></label>
+                    <label class="interns-field">Who they talked to<input id="interns-interview-outcome" type="text" required maxlength="150" placeholder="Seed founder, 6 people, no sales hire"></label>
+                    <label class="interns-field">Ask made
+                      <select id="interns-interview-ask">
+                        <option value="">No ask</option>
+                        <option value="pilot">Paid pilot or purchase</option>
+                        <option value="trial">Paid first week or trial</option>
+                        <option value="account">Free account</option>
+                        <option value="meeting">Call with the founder</option>
+                        <option value="intros">Introductions</option>
+                        <option value="other">Other ask</option>
+                      </select>
+                    </label>
+                    <label class="interns-field">Result
+                      <select id="interns-interview-result">
+                        <option value="pending">Pending</option>
+                        <option value="yes">Yes</option>
+                        <option value="no">No</option>
+                      </select>
+                    </label>
+                  </div>
                   <label class="interns-field interns-field-notes">Notes
                     <textarea id="interns-interview-notes" rows="3" maxlength="2000"></textarea>
                   </label>
@@ -585,8 +677,72 @@
                 <p id="interns-interviews-empty" class="empty">No interviews logged yet.</p>
                 <ul id="interns-interviews" class="records" aria-label="Logged interviews" hidden></ul>
               </section>
+
+              <section class="panel" id="interns-recap-panel" aria-labelledby="interns-recap-title" hidden>
+                <div class="panel-heading">
+                  <h2 id="interns-recap-title">Readout recap</h2>
+                  <div class="schedule-controls">
+                    <button type="button" id="interns-recap-copy" class="button button-secondary">Copy recap</button>
+                    <button type="button" id="interns-recap-save" class="button button-secondary">Save recap…</button>
+                  </div>
+                </div>
+                <p class="hint">A Markdown summary of interviews, asks, pushes and onboarding for the five-minute readout.</p>
+              </section>
             </div>
           </div>
+
+          <section class="panel settings-panel interns-settings" id="interns-settings-panel" aria-labelledby="interns-settings-title" hidden>
+            <div class="settings-heading">
+              <h2 id="interns-settings-title" tabindex="-1">Team channel</h2>
+              <p>Orion posts welcomes, nudges, Friday wraps and readout reminders here, tagging each intern.</p>
+            </div>
+            <div class="interns-channel" data-kind="discord">
+              <div>
+                <h3>Discord</h3>
+                <p id="interns-discord-status" class="record-detail">Not connected</p>
+              </div>
+              <form class="interns-inline-form" id="interns-discord-form">
+                <label class="visually-hidden" for="interns-discord-url">Discord webhook URL</label>
+                <input id="interns-discord-url" type="password" autocomplete="off" spellcheck="false" placeholder="https://discord.com/api/webhooks/…">
+                <button type="submit" class="button button-secondary" id="interns-discord-save">Connect</button>
+                <button type="button" class="button button-secondary" id="interns-discord-remove" hidden>Disconnect</button>
+              </form>
+            </div>
+            <div class="interns-channel" data-kind="slack">
+              <div>
+                <h3>Slack</h3>
+                <p id="interns-slack-status" class="record-detail">Not connected</p>
+              </div>
+              <form class="interns-inline-form" id="interns-slack-form">
+                <label class="visually-hidden" for="interns-slack-url">Slack webhook URL</label>
+                <input id="interns-slack-url" type="password" autocomplete="off" spellcheck="false" placeholder="https://hooks.slack.com/services/…">
+                <button type="submit" class="button button-secondary" id="interns-slack-save">Connect</button>
+                <button type="button" class="button button-secondary" id="interns-slack-remove" hidden>Disconnect</button>
+              </form>
+            </div>
+            <details class="hint interns-howto">
+              <summary>Where to find webhooks and IDs</summary>
+              <p>Discord: Server Settings, Integrations, Webhooks, New Webhook, then Copy Webhook URL. To tag people, turn on Developer Mode and use Copy User ID on their profile.</p>
+              <p>Slack: add an incoming webhook for the channel, then copy its URL. Member IDs are under a person’s profile, More, Copy member ID.</p>
+            </details>
+            <button type="button" id="interns-channel-test" class="button button-secondary" disabled>Send a test message</button>
+            <form id="interns-settings" class="interns-form interns-settings-form">
+              <label class="checkbox-label"><input type="checkbox" id="interns-auto-post">Post automatically to the connected team channel</label>
+              <div class="interns-form-grid">
+                <label class="interns-field">Your name<input id="interns-manager-name" type="text" maxlength="80" autocomplete="name"></label>
+                <label class="interns-field">Your email<input id="interns-manager-email" type="email" maxlength="254" autocomplete="email"></label>
+                <label class="interns-field">Your Discord user ID<input id="interns-manager-discord" type="text" inputmode="numeric" maxlength="25" spellcheck="false"></label>
+                <label class="interns-field">Your Slack member ID<input id="interns-manager-slack" type="text" maxlength="21" spellcheck="false"></label>
+                <label class="interns-field">CC on escalation emails<input id="interns-cc" type="text" maxlength="600" placeholder="hr@example.com, assistant@example.com" spellcheck="false"></label>
+                <label class="interns-field">Interview issue label<input id="interns-label" type="text" maxlength="50" spellcheck="false"></label>
+              </div>
+              <p class="hint">You are tagged when an intern reaches seven days without a push. Interns who log interviews as GitHub issues with the label are counted automatically.</p>
+              <div class="schedule-controls">
+                <button type="submit" class="button button-primary" id="interns-settings-save">Save settings</button>
+                <button type="button" class="text-button" id="interns-open-web">Open hosted intern program ↗</button>
+              </div>
+            </form>
+          </section>
         </section>
       </main>
     </div>

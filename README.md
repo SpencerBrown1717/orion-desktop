@@ -1,6 +1,6 @@
 # Orion AI Desktop · Beta
 
-Orion AI Desktop is the business operations app for macOS. It runs a daily Orion workspace review, collects the exceptions in one queue, and keeps a receipt for each run. Connect your Orion account in Settings to review your own workspace.
+Orion AI Desktop is the business operations app for macOS. It runs a daily Orion workspace review, collects the exceptions in one queue, keeps a receipt for each run, and runs each firm's intern program. Connect your Orion account in Settings to review your own workspace.
 
 ## Daily review
 
@@ -70,27 +70,50 @@ The **Workflows** directory opens Orion's existing Seal, MIT I-Corps internships
 
 **Firm files** saves up to 64 CSVs per local firm, each up to 2 MiB, and exports an exact copy for the browser contact importer. Files stay in the desktop profile. Selecting a local CSV library does not change the browser account or the desktop OAuth grant. Check the signed-in web firm before importing contacts. Use the People workflow for known leads and contact intake, and the Outbound workflow for recipient and copy review.
 
-Version 0.4 is packaged for Apple Silicon and Intel Mac, Windows x64, and Linux x64. Verification covers the local file store and simulated connected-tool flows. Browser entry points follow the current Orion repository and signed-out redirects. Authenticated production actions are outside automated verification.
+Version 0.5 is packaged for Apple Silicon and Intel Mac, Windows x64, and Linux x64. Verification covers the local file store and simulated connected-tool flows. Browser entry points follow the current Orion repository and signed-out redirects. Authenticated production actions are outside automated verification.
 
-## Intern automation
+## Intern program
 
-Open **Interns**, choose a desktop firm, add the intern's GitHub login and exact `owner/repository`, and set their first day. The default program is 12 customer discovery interviews over three weeks, four per week, and a five-minute readout. Log interviews with an outcome and notes. Code work targets a push every two days, triggers a local reminder at 72 hours and a local escalation at seven days, and resets the quiet spell on a new verified push. The clock begins with the first verified post-enrollment push.
+**Interns** runs a standard three-week program for each firm while Orion is open: 12 customer discovery interviews (four a week), a push to the assigned repository at least every two days, five lessons each Friday, and a five-minute readout on the last weekday. Adding the first intern starts the program; **Pause** stops every check and post until you resume.
 
-Orion reads the assigned repository's Events API through the local GitHub CLI. Sign in to GitHub CLI with access to the assigned repo. It checks the pushing account and branch update. GitHub may delay or omit events, and Orion distinguishes unavailable or incomplete evidence from a checked quiet period. **Enable checks** rechecks active programs roughly every 15 minutes while Orion is running and records reminders. The local database belongs to this Mac. Use **Open hosted intern program** for the separate live roster, private intern self-reporting links, and its email reminder configuration.
+What Orion does on its own:
 
-Drive the same desktop roster from terminal:
+| When | Orion |
+| --- | --- |
+| Every 15 minutes | Checks the assigned repository for the intern's pushes and for issues they opened with the interview label (default `interview`), which count as logged interviews |
+| First day, 9am | Posts a welcome that explains the program and tags the intern |
+| 72 hours without a push | Posts a friendly nudge tagging the intern. The clock starts at the assignment, so a missing first push is nudged too |
+| 7 days without a push | Posts a check-in that tags the intern and you, adds it to **Needs you**, and offers an email draft with your CC list |
+| Fridays, 3pm | Posts a week wrap with interview progress and asks for five lessons, and sends you a one-line digest |
+| Two weekdays before the readout | Reminds the intern what to cover and adds the readout to **Needs you** |
+| After the readout | Adds the recap to **Needs you**; **Copy recap** and **Save recap** produce a Markdown summary of interviews, asks, pushes and onboarding |
+
+Nudges wait for 8am to 9pm on this computer. A push that arrives first cancels a queued nudge. Messages go to the firm's Discord or Slack incoming webhook, which is stored encrypted with the system credential store and never shown again in full. Outages are retried up to five times; a rejected webhook goes to **Needs you**. Without a team channel, nudges come to you instead.
+
+**Needs you** lists only what needs a person, across all firms: seven-day check-ins, nudges Orion couldn't post, a missing team channel, GitHub access problems that persist for 45 minutes, readouts, unfinished onboarding (NDA, GitHub access, team chat), completed programs, and interns without a chat ID. The count appears on the Interns tab and the Overview.
+
+Each intern has an onboarding checklist, a log of every message Orion posted, interview asks with results (yes, no or pending) for the scoreboard, and **Edit**, **End program** and **Remove**. Changing the repository, GitHub username or start date starts a fresh push record for the new assignment.
+
+Orion reads GitHub through the local GitHub CLI. Run `gh auth login` with an account that can see each assigned repository; **Check GitHub setup** confirms the sign-in and access. GitHub's activity feed can lag or omit events, so Orion reports unreadable or incomplete evidence instead of treating it as a quiet period. On macOS and Windows, **Open Orion at login** keeps the program running after a restart.
+
+Drive the same program from terminal:
 
 ```sh
 orion interns firms
-orion interns add --firm "Katmai" --name "Intern Name" --repo owner/repo --github github-login --start YYYY-MM-DD
+orion interns new-firm --firm "Katmai"
+orion interns add --firm "Katmai" --name "Intern Name" --repo owner/repo --github github-login --start YYYY-MM-DD \
+  --email intern@example.edu --discord DISCORD_USER_ID
+orion interns needs
 orion interns status --firm "Katmai"
-orion interns interview --firm "Katmai" --id INTERN_ID --date YYYY-MM-DD --outcome "Customer discovery result"
-orion interns check --firm "Katmai" --id INTERN_ID
+orion interns interview --firm "Katmai" --id INTERN_ID --date YYYY-MM-DD --outcome "Seed founder" --ask trial --result pending
+orion interns settings --firm "Katmai" --manager-name "Your Name" --manager-discord YOUR_DISCORD_ID --cc hr@example.com
+printf '%s' "$DISCORD_WEBHOOK_URL" | orion interns channel --firm "Katmai" --kind discord --url-stdin
+orion interns test --firm "Katmai"
+orion interns recap --firm "Katmai" --id INTERN_ID > recap.md
 orion interns monitor --on
-orion interns ack --firm "Katmai" --id REMINDER_ID
 
 orion desktop tools
 orion desktop call get_team_work --args '{}'
 ```
 
-The running desktop owns the local control socket. Workspace tools use its connected Orion account and the same tool policy and confirmations as the desktop. Local intern reminders stay on the Mac.
+The running desktop owns the local control socket. Workspace tools use its connected Orion account and the same tool policy and confirmations as the desktop. The intern roster stays on this computer; **Open hosted intern program** opens the separate web roster with private intern links.

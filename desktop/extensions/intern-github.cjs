@@ -110,7 +110,7 @@ function ghExecutable() {
   return process.platform === 'win32' ? 'gh.exe' : 'gh';
 }
 
-function getRepoEvents(repository, execFile) {
+function ghApi(pathname, execFile) {
   return new Promise((resolve, reject) => {
     const env = { ...process.env, GH_PROMPT_DISABLED: '1', GH_PAGER: '', NO_COLOR: '1' };
     // Use gh's existing GitHub.com sign-in. Inherited CI tokens could represent another actor.
@@ -121,15 +121,20 @@ function getRepoEvents(repository, execFile) {
       'api', '--hostname', 'github.com', '--method', 'GET',
       '-H', 'Accept: application/vnd.github+json',
       '-H', `X-GitHub-Api-Version: ${API_VERSION}`,
-      `repos/${repository}/events?per_page=${PAGE_SIZE}`,
+      pathname,
     ];
     execFile(ghExecutable(), args, {
       cwd: homedir(), env, timeout: TIMEOUT_MS, maxBuffer: MAX_OUTPUT, encoding: 'utf8', windowsHide: true,
-    }, (error, output) => {
-      if (error) reject(error);
+    }, (error, output, stderr) => {
+      // Only the exit code and gh's own message are used to classify a failure.
+      if (error) reject({ code: error.code, stderr: typeof stderr === 'string' ? stderr.slice(0, 2000) : '' });
       else resolve(output);
     });
   });
+}
+
+function getRepoEvents(repository, execFile) {
+  return ghApi(`repos/${repository}/events?per_page=${PAGE_SIZE}`, execFile);
 }
 
 /**
@@ -160,4 +165,87 @@ async function observeGithubPush(input, { execFile = runFile, now = Date.now } =
   }
 }
 
-module.exports = { observeGithubPush };
+const LABEL = /^[^\x00-\x1f\x7f,]{1,50}$/;
+
+function cleanTitle(value) {
+  const title = typeof value === 'string'
+    ? value.replace(/[\u0000-\u001F\u007F-\u009F\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, ' ').replace(/\s+/g, ' ').trim()
+    : '';
+  return (title || 'Customer interview').slice(0, 150);
+}
+
+/**
+ * Interviews logged as GitHub issues: issues in the assigned repository that
+ * the intern opened with the program label since the assignment began.
+ */
+async function observeGithubInterviews(input, { execFile = runFile, now = Date.now } = {}) {
+  const repository = normalizeRepository(input?.repository);
+  const actor = typeof input?.actor === 'string' && LOGIN.test(input.actor) ? input.actor.toLowerCase() : null;
+  const since = utcTimestamp(input?.since);
+  const label = typeof input?.label === 'string' ? input.label : '';
+  const checkedAt = Number(now());
+  if (!repository || !actor || since === null || !LABEL.test(label) || label.trim() !== label || !Number.isFinite(checkedAt)) {
+    return { status: 'unreadable', reason: 'invalid_input' };
+  }
+  let raw;
+  try {
+    raw = await ghApi(`repos/${repository}/issues?labels=${encodeURIComponent(label)}&creator=${actor}` +
+      `&state=all&sort=created&direction=desc&per_page=${PAGE_SIZE}`, execFile);
+  } catch {
+    return { status: 'unreadable', reason: 'github_unavailable' };
+  }
+  let items;
+  try {
+    if (typeof raw !== 'string' || Buffer.byteLength(raw) > MAX_OUTPUT) throw new Error('Unexpected output');
+    items = JSON.parse(raw);
+  } catch {
+    return { status: 'unreadable', reason: 'invalid_response' };
+  }
+  if (!Array.isArray(items) || items.length > PAGE_SIZE) return { status: 'unreadable', reason: 'invalid_response' };
+  const wanted = label.toLowerCase();
+  const issues = [];
+  for (const item of items) {
+    if (!item || typeof item !== 'object' || item.pull_request) continue;
+    if (!Number.isSafeInteger(item.number) || item.number < 1) continue;
+    if (typeof item.user?.login !== 'string' || item.user.login.toLowerCase() !== actor) continue;
+    const labels = Array.isArray(item.labels) ? item.labels.map(entry => typeof entry === 'string' ? entry : entry?.name) : [];
+    if (!labels.some(name => typeof name === 'string' && name.toLowerCase() === wanted)) continue;
+    const created = utcTimestamp(item.created_at);
+    if (created === null || created < since || created > checkedAt) continue;
+    if (typeof item.html_url !== 'string' || item.html_url.toLowerCase() !== `https://github.com/${repository}/issues/${item.number}`) continue;
+    issues.push({ number: item.number, title: cleanTitle(item.title), createdAt: new Date(created).toISOString(), url: item.html_url });
+  }
+  issues.sort((left, right) => left.number - right.number);
+  return { status: 'observed', issues };
+}
+
+/** Which GitHub account the CLI uses, and whether it can see each assigned repository. */
+async function githubSetup(input, { execFile = runFile } = {}) {
+  let login;
+  try {
+    const user = JSON.parse(await ghApi('user', execFile));
+    login = typeof user?.login === 'string' && LOGIN.test(user.login) ? user.login.toLowerCase() : null;
+  } catch (failure) {
+    if (failure?.code === 'ENOENT') return { cli: 'missing', repositories: [] };
+    if (failure?.code === 4 || /auth login|not logged in|authentication/i.test(failure?.stderr ?? '')) {
+      return { cli: 'signed_out', repositories: [] };
+    }
+    return { cli: 'unavailable', repositories: [] };
+  }
+  if (!login) return { cli: 'unavailable', repositories: [] };
+  const assigned = Array.isArray(input?.repositories) ? input.repositories : [];
+  const repositories = [...new Set(assigned.map(normalizeRepository).filter(Boolean))].slice(0, 24);
+  const results = [];
+  for (const repository of repositories) {
+    try {
+      const repo = JSON.parse(await ghApi('repos/' + repository, execFile));
+      const same = typeof repo?.full_name === 'string' && repo.full_name.toLowerCase() === repository;
+      results.push({ repository, access: same ? 'ok' : 'unknown' });
+    } catch (failure) {
+      results.push({ repository, access: /HTTP 40[34]/.test(failure?.stderr ?? '') ? 'no_access' : 'unknown' });
+    }
+  }
+  return { cli: 'ready', login, repositories: results };
+}
+
+module.exports = { observeGithubPush, observeGithubInterviews, githubSetup };
