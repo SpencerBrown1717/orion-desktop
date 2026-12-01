@@ -1,0 +1,44 @@
+name: Desktop release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx electron-builder --win nsis --x64 --publish never
+      - name: Upload Windows installer
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" || gh release create "$GITHUB_REF_NAME" --title "Orion AI Desktop $GITHUB_REF_NAME" --notes "Beta desktop and CLI. Reviews are held for a person. This build does not send, charge, book, or record ARR."
+          gh release upload "$GITHUB_REF_NAME" dist/*.exe --clobber
+
+  linux:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: sudo apt-get update && sudo apt-get install -y fakeroot dpkg rpm
+      - run: npm ci
+      - run: npx electron-builder --linux AppImage deb --x64 --publish never
+      - name: Upload Linux installers
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" || gh release create "$GITHUB_REF_NAME" --title "Orion AI Desktop $GITHUB_REF_NAME" --notes "Beta desktop and CLI. Reviews are held for a person. This build does not send, charge, book, or record ARR."
+          gh release upload "$GITHUB_REF_NAME" dist/*.AppImage dist/*.deb --clobber

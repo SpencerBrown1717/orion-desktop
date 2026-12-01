@@ -1,0 +1,7 @@
+#!/usr/bin/env node
+'use strict';
+
+const path = require('node:path');
+const { fail, main } = require(path.join(__dirname, '..', 'cli', 'main.cjs'));
+
+main(process.argv.slice(2)).catch(fail);

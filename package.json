@@ -1,0 +1,48 @@
+{
+  "name": "orion-ai-desktop",
+  "productName": "Orion AI Desktop",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Scheduled business reviews and exception triage for Orion AI",
+  "author": "Orion AI",
+  "license": "UNLICENSED",
+  "main": "desktop/main.cjs",
+  "bin": {
+    "orion": "./bin/orion"
+  },
+  "scripts": {
+    "start": "electron .",
+    "orion": "node bin/orion",
+    "test": "node --test tests/*.test.cjs",
+    "smoke": "electron . --smoke-test",
+    "pack:cli": "node scripts/pack-cli.cjs",
+    "pack:mac": "electron-builder --mac dmg --publish never"
+  },
+  "devDependencies": {
+    "electron": "45.5.0",
+    "electron-builder": "26.18.0"
+  },
+  "overrides": {
+    "minimatch@>=7 <11": "11.0.10"
+  },
+  "build": {
+    "appId": "com.orionaiapp.desktop",
+    "artifactName": "Orion-AI-Desktop-${version}-${os}-${arch}.${ext}",
+    "asar": true,
+    "files": ["desktop/**/*"],
+    "mac": {
+      "category": "public.app-category.business",
+      "identity": "-",
+      "hardenedRuntime": true,
+      "icon": "desktop/assets/icon-512.png"
+    },
+    "electronFuses": {
+      "runAsNode": false,
+      "enableNodeOptionsEnvironmentVariable": false,
+      "enableNodeCliInspectArguments": false,
+      "enableEmbeddedAsarIntegrityValidation": true,
+      "onlyLoadAppFromAsar": true,
+      "grantFileProtocolExtraPrivileges": false
+    }
+  }
+}

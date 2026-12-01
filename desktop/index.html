@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
+  <title>Orion AI</title>
+  <link rel="stylesheet" href="./styles.css">
+  <script defer src="./renderer.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <div class="shell">
+    <aside class="sidebar">
+      <div class="brand">
+        <span class="brand-mark"><img src="./assets/orion-mark.png" alt="" width="19" height="24"></span>
+        <span>Orion<span class="brand-ai"> AI</span></span>
+        <span class="beta">Beta</span>
+      </div>
+      <nav class="navigation" aria-label="Desktop">
+        <button type="button" data-view="overview" aria-current="page"><i class="icon icon-overview" aria-hidden="true"></i>Overview</button>
+        <button type="button" data-view="queue"><i class="icon icon-queue" aria-hidden="true"></i>Review queue<span id="queue-badge" class="nav-count" hidden></span></button>
+        <button type="button" data-view="history"><i class="icon icon-history" aria-hidden="true"></i>Run history</button>
+        <button type="button" data-view="settings"><i class="icon icon-settings" aria-hidden="true"></i>Settings</button>
+      </nav>
+      <div class="rail-footer">
+        <button type="button" id="web-workspace" class="workspace-button"><i class="icon icon-external" aria-hidden="true"></i>Open Orion web</button>
+        <div class="rail-status"><i class="dot" aria-hidden="true"></i><span id="rail-status">Starting desktop</span></div>
+      </div>
+    </aside>
+
+    <div class="workspace">
+      <header class="topbar">
+        <span class="workspace-label">Business operations</span>
+        <div class="topbar-right">
+          <time id="today"></time>
+          <button type="button" id="mode-status" class="mode-pill"><i class="dot" aria-hidden="true"></i><span id="mode-label">Starting</span></button>
+        </div>
+      </header>
+      <main id="main" tabindex="-1">
+        <div id="notification" class="notice" role="status" hidden></div>
+        <section id="view-overview" aria-labelledby="overview-title">
+          <div class="page-title">
+            <h1 id="overview-title">Overview</h1>
+            <p>See what needs attention across your business.</p>
+          </div>
+
+          <section class="hero" aria-labelledby="run-title">
+            <div class="orbit-art" aria-hidden="true"></div>
+            <div class="hero-inner">
+              <h2 id="run-title">Daily business review</h2>
+              <p id="run-description">Collect follow-ups, accounting exceptions, and approvals in one queue.</p>
+              <div class="hero-actions">
+                <button type="button" class="button button-accent" id="run-now" disabled><span class="play" aria-hidden="true"></span><span id="run-label">Run review</span></button>
+                <button type="button" class="button button-glass" id="configure-review">Set schedule</button>
+              </div>
+            </div>
+            <dl class="hero-status">
+              <div><dt>Last run</dt><dd id="last-run">Loading…</dd></div>
+              <div><dt>Next run</dt><dd id="next-run">Loading…</dd></div>
+            </dl>
+          </section>
+
+          <div class="summary-grid" aria-label="Latest review counts">
+            <button type="button" class="summary-card" data-category="sales">
+              <span class="category-icon sales-icon" aria-hidden="true"><i class="icon icon-sales"></i></span>
+              <span class="summary-title">Sales follow-ups</span>
+              <strong data-count="sales">—</strong>
+              <span class="summary-link">Review sales<span aria-hidden="true"> →</span></span>
+            </button>
+            <button type="button" class="summary-card" data-category="accounting">
+              <span class="category-icon accounting-icon" aria-hidden="true"><i class="icon icon-accounting"></i></span>
+              <span class="summary-title">Accounting exceptions</span>
+              <strong data-count="accounting">—</strong>
+                <span class="summary-link">Review accounting<span aria-hidden="true">&nbsp;→</span></span>
+            </button>
+            <button type="button" class="summary-card" data-category="approvals">
+              <span class="category-icon approvals-icon" aria-hidden="true"><i class="icon icon-approvals"></i></span>
+              <span class="summary-title">Approvals</span>
+              <strong data-count="approvals">—</strong>
+              <span class="summary-link">Review approvals<span aria-hidden="true"> →</span></span>
+            </button>
+          </div>
+
+          <div class="overview-grid">
+            <section class="panel" aria-labelledby="attention-title">
+              <div class="panel-heading">
+                <h2 id="attention-title">Needs attention</h2>
+                <button type="button" class="text-button" id="show-queue">View queue<span aria-hidden="true"> →</span></button>
+              </div>
+              <div id="overview-items"></div>
+            </section>
+            <section class="panel" aria-labelledby="activity-title">
+              <div class="panel-heading">
+                <h2 id="activity-title">Run history</h2>
+                <button type="button" class="text-button" id="show-history">See history<span aria-hidden="true"> →</span></button>
+              </div>
+              <div id="overview-runs"></div>
+            </section>
+          </div>
+        </section>
+
+        <section id="view-queue" aria-labelledby="queue-title" hidden>
+          <div class="page-title">
+            <h1 id="queue-title">Review queue</h1>
+            <p id="queue-subtitle">Follow up on the items surfaced by your daily review.</p>
+          </div>
+          <div class="panel">
+            <div class="queue-controls">
+              <label>Category
+                <select id="queue-category">
+                  <option value="all">All categories</option>
+                  <option value="sales">Sales</option>
+                  <option value="accounting">Accounting</option>
+                  <option value="people">People</option>
+                  <option value="marketing">Marketing</option>
+                  <option value="operations">Operations</option>
+                  <option value="approvals">Approvals</option>
+                </select>
+              </label>
+              <label>Status
+                <select id="queue-status">
+                  <option value="open">Needs attention</option>
+                  <option value="resolved">Reviewed here</option>
+                  <option value="all">All statuses</option>
+                </select>
+              </label>
+            </div>
+            <div id="review-items"></div>
+          </div>
+        </section>
+
+        <section id="view-history" aria-labelledby="history-title" hidden>
+          <div class="page-title">
+            <h1 id="history-title">Run history</h1>
+            <p>Review the outcome and the number of items captured in each run.</p>
+          </div>
+          <div class="panel"><div id="history-runs"></div></div>
+        </section>
+
+        <section id="view-settings" aria-labelledby="settings-title" hidden>
+          <div class="page-title">
+            <h1 id="settings-title">Settings</h1>
+            <p>Connect your Orion workspace and choose when to run reviews.</p>
+          </div>
+          <section class="panel settings-panel" aria-labelledby="mode-title">
+            <div class="settings-heading">
+              <h2 id="mode-title">Data source</h2>
+              <p>Demo and workspace runs have separate queues and receipts.</p>
+            </div>
+            <fieldset class="mode-options" id="mode-options">
+              <legend class="visually-hidden">Data source</legend>
+              <label class="mode-option">
+                <input type="radio" name="mode" value="demo">
+                <span><strong>Demo</strong><small>Practice with sample business records.</small></span>
+              </label>
+              <label class="mode-option">
+                <input type="radio" name="mode" value="connected">
+                <span><strong>Orion workspace</strong><small>Run reviews on your authorized workspace.</small></span>
+              </label>
+            </fieldset>
+            <div class="connection-panel" id="connection-panel" hidden>
+              <div><strong id="connection-name">Workspace disconnected</strong><p id="connection-detail">Sign in to Orion in your browser to connect this desktop.</p></div>
+              <button type="button" class="button button-primary" id="connect">Connect Orion</button>
+              <button type="button" class="button button-secondary" id="disconnect" hidden>Disconnect</button>
+            </div>
+          </section>
+          <section class="panel settings-panel" aria-labelledby="schedule-title">
+            <div class="settings-heading">
+              <h2 id="schedule-title">Daily schedule</h2>
+              <p id="schedule-note">Runs use your Mac’s local time while Orion AI is running.</p>
+            </div>
+            <form id="schedule-form">
+              <label class="checkbox-label"><input type="checkbox" id="schedule-enabled" disabled>Run a review every day</label>
+              <label for="schedule-time">Start time</label>
+              <div class="schedule-controls">
+                <input type="time" id="schedule-time" required value="09:00" disabled>
+                <button type="submit" class="button button-primary" id="save-schedule" disabled>Save schedule</button>
+              </div>
+              <p id="schedule-summary" class="hint" role="status"></p>
+            </form>
+          </section>
+        </section>
+      </main>
+    </div>
+  </div>
+</body>
+</html>
