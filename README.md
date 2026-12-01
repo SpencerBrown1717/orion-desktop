@@ -64,7 +64,7 @@ The consolidated 0.2 build keeps the existing app identity and local connected r
 
 ## Workflows, connected tools, and firm files
 
-The **Workflows** directory opens Orion's existing Seal, MIT I-Corps internships, onboarding, hiring, People, contact import, outbound, fundraising, marketing, accounting, planning and approvals workflows in the browser. Orion web uses the browser's signed-in firm. The internship workspace holds the standard three-week program, discovery goal, GitHub assignment and recap. Seal handles private signing links and signed copies.
+The **Workflows** directory opens Orion's existing Seal, MIT I-Corps internships, onboarding, hiring, People, contact import, outbound, fundraising, marketing, accounting (including quarterly financials and estimated taxes), planning and approvals workflows in the browser. Orion web uses the browser's signed-in firm. The internship workspace holds the standard three-week program, discovery goal, GitHub assignment and recap. Seal handles private signing links and signed copies.
 
 **Connected tools** lists the tools advertised by the Orion account authorized in desktop Settings. The desktop confirms supported write actions and leaves provider sends or evidence collection in the corresponding Orion workflow. A connected mailbox and owner-approved campaign are required by Orion's outbound flow.
 

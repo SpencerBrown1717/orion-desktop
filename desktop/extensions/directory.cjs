@@ -17,6 +17,7 @@ const entries = [
   { id: 'firm-setup', title: 'Firm setup', category: 'Operations', description: 'Set the firm name and site for the account signed in to Orion.', path: '/onboarding' },
   { id: 'approvals', title: 'Approvals', category: 'Operations', description: 'Review proposed actions in the current Orion account.', path: '/app/approvals' },
   { id: 'accounting', title: 'Accounting', category: 'Operations', description: 'Manage invoices and inspect billing, costs, and statements.', path: '/app/accounting' },
+  { id: 'accounting-taxes', title: 'Quarterly financials and estimated taxes', keywords: 'tax taxes quarterly q1 q2 q3 q4 estimated set-aside statements', category: 'Operations', description: 'See the year by quarter, what to set aside for estimated taxes, and which payments are marked.', path: '/app/accounting/statements?kind=year#taxes' },
   { id: 'plan', title: 'Planning and research evidence', keywords: 'literature review lit gen', category: 'Operations', description: 'Review the firm’s plans and any research evidence available to that account.', path: '/app/plan' },
   { id: 'integrations', title: 'Assistant integrations', category: 'Operations', description: 'Connect and manage assistants for the signed-in account.', path: '/app/integrations' },
   { id: 'firm-files', title: 'Firm CSV library', category: 'Local', description: 'Keep source lists separate by firm. Export a list for import into the matching Orion account.', view: 'firms' },
